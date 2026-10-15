@@ -6,7 +6,7 @@ public class CliAppTests
     static (int code, string stdout, string stderr) Run(params string[] args)
     {
         var o = new StringWriter(); var e = new StringWriter();
-        var code = CliApp.Run(args, o, e);
+        var code = CliApp.Run(args, o, e, new MemoryScriptFiles());
         return (code, o.ToString(), e.ToString());
     }
 
@@ -29,6 +29,25 @@ public class CliAppTests
         Assert.Equal(0, code);
         Assert.Contains("--help", stdout);
         Assert.Contains("--version", stdout);
+        foreach (var command in new[] { "check", "fmt", "plan" }) Assert.Contains("  " + command + " ", stdout);
+    }
+
+    [Theory]
+    [InlineData("check")]
+    [InlineData("fmt")]
+    [InlineData("plan")]
+    public void Command_help(string command)
+    {
+        var (code, stdout, _) = Run(command, "--help");
+        Assert.Equal(0, code);
+        Assert.Contains("Usage: stagecraft " + command, stdout);
+    }
+
+    [Fact]
+    public void Missing_script_argument_and_unknown_option()
+    {
+        Assert.Contains("missing <script>", Run("check").stderr);
+        Assert.Equal(1, Run("check", "a.stage", "--frob").code);
     }
 
     [Fact]

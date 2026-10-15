@@ -229,7 +229,8 @@ internal sealed class Expander(IFileSystem fs, DiagnosticSink sink)
                 }
                 return v;
             case StringTerm s:
-                return s with { Value = Interpolate(s, scope, path, inRole) };
+                var literal = Interpolate(s, scope, path, inRole);
+                return literal.Equals(s.Value) ? s : s with { Value = literal, RawText = literal.ToSource() };
             case PointTerm p:
                 return p with { X = R(p.X), Y = R(p.Y) };
             case CallTerm c:

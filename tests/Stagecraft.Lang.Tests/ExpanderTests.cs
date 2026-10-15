@@ -58,6 +58,16 @@ public class ExpanderTests
     }
 
     [Fact]
+    public void Substituted_strings_print_their_new_text()
+    {
+        var r = C("define d(x) {\n  log \"a {x} \\\"q\\\" {take} {{lit}}\"\n}\nscene \"s\" { use d(\"b\\\\c\") }");
+        Assert.False(r.HasErrors, Dump(r));
+        var log = All(r).Single(s => s.Verb == "log");
+        Assert.Equal("log \"a b\\\\c \\\"q\\\" {take} {{lit}}\"", log.ToString());
+        Assert.Equal("a b\\c \"q\" {take} {lit}", log.Values.Get<StringLiteral>("message").Display);
+    }
+
+    [Fact]
     public void Unknown_variable()
     {
         Assert.Contains(C("scene \"a\" { move to {nope} }").Diagnostics, d => d.Code == DiagnosticCodes.UnknownVariable);

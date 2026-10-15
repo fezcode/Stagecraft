@@ -44,6 +44,34 @@ public sealed record StringLiteral(IReadOnlyList<StringPart> Parts, StringStyle 
         return sb.ToString();
     }
 
+    /// <summary>The literal written as a normal <c>"…"</c> string (escapes and <c>{{ }}</c> where needed).</summary>
+    public string ToSource()
+    {
+        var sb = new StringBuilder("\"");
+        foreach (var part in Parts)
+        {
+            if (part is InterpolationPart i)
+            {
+                sb.Append('{').Append(i.Name).Append('}');
+                continue;
+            }
+            foreach (var c in ((TextPart)part).Text)
+            {
+                sb.Append(c switch
+                {
+                    '\\' => @"\\",
+                    '"' => "\\\"",
+                    '\n' => @"\n",
+                    '\t' => @"\t",
+                    '{' => "{{",
+                    '}' => "}}",
+                    _ => c.ToString(),
+                });
+            }
+        }
+        return sb.Append('"').ToString();
+    }
+
     /// <summary>Replaces interpolations the lookup knows with the parts of the returned literal.</summary>
     public StringLiteral Substitute(Func<string, StringLiteral?> lookup)
     {
