@@ -1,0 +1,236 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Stagecraft",
+  "scopeName": "source.stage",
+  "fileTypes": [
+    "stage"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#verbs"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#selectors"
+    },
+    {
+      "include": "#markers"
+    },
+    {
+      "include": "#variables"
+    },
+    {
+      "include": "#colors"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#anchors"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.stage",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "name": "comment.line.double-slash.stage",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.line.number-sign.stage",
+          "match": "#(?![A-Za-z0-9]).*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.stage",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "include": "#interpolation"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.other.raw.stage",
+          "match": "\\br\"[^\"\\r\\n]*\""
+        },
+        {
+          "name": "string.quoted.double.stage",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.stage",
+              "match": "\\\\(?:[\"\\\\nt]|u\\{[0-9A-Fa-f]{1,6}\\})"
+            },
+            {
+              "name": "invalid.illegal.escape.stage",
+              "match": "\\\\."
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
+        }
+      ]
+    },
+    "interpolation": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.brace.stage",
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "name": "variable.other.interpolation.stage",
+          "match": "\\{[A-Za-z_][A-Za-z0-9_-]*\\}"
+        }
+      ]
+    },
+    "verbs": {
+      "match": "(?:^|(?<=[;{]))\\s*(?:(at)\\s+(?:(take)\\s+)?\\S+\\s+)?(double-click|middle-click|right-click|background|checkpoint|speed-ramp|title-card|transition|highlight|spotlight|annotate|confetti|hold-key|maximize|minimize|sequence|subtitle|together|animate|bullets|callout|caption|capture|chapter|divider|keycast|magnify|release|restore|attach|author|canvas|cursor|define|effect|follow|import|kicker|launch|marker|output|redact|repeat|scroll|target|window|click|close|focus|group|hover|image|label|media|place|press|quote|ready|right|scene|shake|shape|slide|speed|theme|title|video|beat|blur|body|chip|code|deck|drag|fail|icon|keys|left|logo|move|part|role|stat|text|type|wait|zoom|cut|env|let|log|pan|run|set|use|id|qr)(?![A-Za-z0-9_-])",
+      "captures": {
+        "1": {
+          "name": "keyword.control.at.stage"
+        },
+        "2": {
+          "name": "keyword.control.take.stage"
+        },
+        "3": {
+          "name": "keyword.other.verb.stage"
+        }
+      }
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.flow.stage",
+          "match": "(?<![A-Za-z0-9_-])(async|until|when|of|and|or|not)(?![A-Za-z0-9_-])"
+        },
+        {
+          "name": "constant.language.boolean.stage",
+          "match": "(?<![A-Za-z0-9_-])(on|off|true|false|yes|no)(?![A-Za-z0-9_-])"
+        },
+        {
+          "name": "variable.language.target.stage",
+          "match": "(?<![A-Za-z0-9_-])(cursor|focused|window)(?![A-Za-z0-9_:-])"
+        }
+      ]
+    },
+    "selectors": {
+      "patterns": [
+        {
+          "match": "([A-Za-z_][A-Za-z0-9_-]*)(:)(~)?",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.selector.stage"
+            },
+            "2": {
+              "name": "punctuation.separator.selector.stage"
+            },
+            "3": {
+              "name": "keyword.operator.regex.stage"
+            }
+          }
+        },
+        {
+          "match": "([A-Za-z_][A-Za-z0-9_-]*)(\\[)",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.selector.stage"
+            },
+            "2": {
+              "name": "punctuation.section.brackets.stage"
+            }
+          }
+        },
+        {
+          "name": "keyword.operator.chain.stage",
+          "match": ">>?"
+        }
+      ]
+    },
+    "markers": {
+      "name": "variable.other.marker.stage",
+      "match": "@[A-Za-z_][A-Za-z0-9_-]*"
+    },
+    "variables": {
+      "name": "variable.other.reference.stage",
+      "match": "\\{[A-Za-z_][A-Za-z0-9_-]*\\}"
+    },
+    "colors": {
+      "name": "constant.other.color.stage",
+      "match": "#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{3})(?![A-Za-z0-9])"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.size.stage",
+          "match": "\\b\\d+x\\d+\\b"
+        },
+        {
+          "name": "constant.numeric.duration.stage",
+          "match": "-?(?:\\d[\\d_]*(?:\\.\\d+)?|\\.\\d+)(?:ms|s|m|f)\\b"
+        },
+        {
+          "name": "constant.numeric.unit.stage",
+          "match": "-?(?:\\d[\\d_]*(?:\\.\\d+)?|\\.\\d+)(?:x|%|deg|dp|px)(?![A-Za-z0-9])"
+        },
+        {
+          "name": "constant.numeric.stage",
+          "match": "-?(?:\\d[\\d_]*(?:\\.\\d+)?|\\.\\d+)"
+        },
+        {
+          "name": "constant.numeric.index.stage",
+          "match": "#\\d+"
+        }
+      ]
+    },
+    "anchors": {
+      "match": "(\\.)([A-Za-z_][A-Za-z0-9_-]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.accessor.stage"
+        },
+        "2": {
+          "name": "support.function.anchor.stage"
+        }
+      }
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.block.stage",
+          "match": "[{}]"
+        },
+        {
+          "name": "punctuation.separator.stage",
+          "match": "[;,]"
+        },
+        {
+          "name": "keyword.operator.stage",
+          "match": "[=~+]"
+        }
+      ]
+    }
+  }
+}

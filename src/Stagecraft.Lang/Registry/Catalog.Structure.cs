@@ -28,7 +28,7 @@ static partial class Catalog
     {
         const StatementKind H = StatementKind.Header;
         yield return new("title", H, Ctx.File) { Positionals = [Req("text", ValueType.String)], Summary = "Title of the video" };
-        yield return new("output", H, Ctx.File) { Positionals = [Req("path", ValueType.String)], Summary = "Output file of the render (default: <script>.mp4)" };
+        yield return new("output", H, Ctx.File) { Positionals = [Req("path", ValueType.String)], Summary = "Output file of the render (default: the script name with .mp4, next to it)" };
         yield return new("canvas", H, Ctx.File)
         {
             Positionals = [Req("size", ValueType.Size)], Options = [A("fps", ValueType.Integer)],
@@ -83,7 +83,7 @@ static partial class Catalog
         yield return new("set", StatementKind.Control, Ctx.Script)
         {
             CustomBind = BindSet, CustomSyntax = "<option> <value>",
-            Summary = "Runtime option: " + string.Join(", ", SetOptions.Select(o => o.Name)) + ", theme.<token>",
+            Summary = "Runtime option: " + string.Join(", ", SetOptions.Select(o => $"`{o.Name}`")) + ", `theme.<token>`",
         };
         yield return new("log", StatementKind.Control, Ctx.Script) { Positionals = [Req("message", ValueType.String)], Summary = "Write to run.log and the event log" };
         yield return new("checkpoint", StatementKind.Control, Ctx.Script) { Positionals = [Req("name", ValueType.String)], Summary = "Named point; `run --from` resumes there" };

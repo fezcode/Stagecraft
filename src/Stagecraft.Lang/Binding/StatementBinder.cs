@@ -576,7 +576,7 @@ public static class StatementBinder
         var basic = spec.Type switch
         {
             ValueType.Flag => "",
-            ValueType.String => "\"text\"",
+            ValueType.String => $"\"{spec.Name}\"",
             ValueType.Number => "<number>",
             ValueType.Integer => "<integer>",
             ValueType.Duration => "<duration>",
@@ -592,7 +592,7 @@ public static class StatementBinder
             ValueType.Chord => "<chord>",
             ValueType.Easing => "<easing>",
             ValueType.Time => "[take] <duration>",
-            ValueType.Monitor => "monitor <n>",
+            ValueType.Monitor => "<n>|primary|\"device\"",
             ValueType.Icon => "lucide:\"name\"",
             ValueType.StringList => "[ \"…\", … ]",
             ValueType.Transition => "<transition> [<duration>]",
