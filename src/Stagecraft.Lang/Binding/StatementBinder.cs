@@ -135,6 +135,14 @@ public static class StatementBinder
                 rest.Add(cursor.Take());
                 continue;
             }
+            if (t is WordTerm misspelt && MisspeltPositional(positionals, posIndex, values, options, misspelt.Name) is { } index)
+            {
+                // e.g. `cursor arrow-modrn`: report it as an unknown cursor style, not as an unknown option.
+                BindValue(positionals[index], cursor, bind, spec.FullName, s.Span, strict: false);
+                attempted.Add(positionals[index].Name);
+                posIndex = index + 1;
+                continue;
+            }
             ReportUnmatched(spec, cursor, positionals, posIndex, values, options, bind);
         }
 
@@ -220,6 +228,40 @@ public static class StatementBinder
                 break;
         }
     }
+
+    /// <summary>
+    /// The unfilled word positional whose allowed words are closer to <paramref name="word"/> than any option name,
+    /// or the next unfilled required one when nothing is close at all.
+    /// </summary>
+    static int? MisspeltPositional(IReadOnlyList<ArgSpec> positionals, int from, BoundValues values, IReadOnlyList<ArgSpec> options, string word)
+    {
+        var optionDistance = options.Select(o => Suggest.Distance(word, o.Name)).DefaultIfEmpty(int.MaxValue).Min();
+        int? bestIndex = null;
+        var bestDistance = int.MaxValue;
+        for (var i = from; i < positionals.Count; i++)
+        {
+            var p = positionals[i];
+            var words = CandidateWords(p).ToList();
+            if (values.Has(p.Name) || words.Count == 0) continue;
+            var d = words.Min(x => Suggest.Distance(word, x));
+            if (d < bestDistance)
+            {
+                bestDistance = d;
+                bestIndex = i;
+            }
+        }
+        if (bestIndex is null) return null;
+        if (bestDistance <= optionDistance) return bestIndex;
+        return Suggest.Best(word, options.Select(o => o.Name)) is null && positionals[bestIndex.Value].Required ? bestIndex : null;
+    }
+
+    static IEnumerable<string> CandidateWords(ArgSpec p) => p.Type switch
+    {
+        ValueType.Word => p.AllWords,
+        ValueType.Transition => NameSets.Transitions.Names,
+        ValueType.Easing => NameSets.Easings.Names,
+        _ => [],
+    };
 
     static bool PositionalAllowsWord(IReadOnlyList<ArgSpec> positionals, int from, string word) =>
         positionals.Skip(from).Any(p => p.AllowsWord(word));

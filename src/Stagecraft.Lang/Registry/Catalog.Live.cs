@@ -110,8 +110,4 @@ static partial class Catalog
             Estimate = Estimates.WaitUntil, Summary = "Wait for a UI condition (default timeout 10 s, poll 50 ms)",
         };
     }
-
-    static IEnumerable<VerbSpec> Render() => [];
-
-    static IEnumerable<VerbSpec> Slides() => [];
 }
