@@ -7,19 +7,60 @@ sealed partial class Parser
 {
     List<Term> ParseTerms(string verb, int statementColumn)
     {
-        _ = hints.IsChordVerb(verb); // chord mode and continuation lines come with the full term grammar
-        _ = statementColumn;
         var terms = new List<Term>();
-        while (!AtStatementEnd && Current.Kind != TokenKind.Comment && !(Current.Kind == TokenKind.LBrace && !IsVarRefAt(0)))
+        var chordMode = hints.IsChordVerb(verb);
+        var breakNext = false;
+        while (true)
         {
+            if (Current.Kind == TokenKind.Newline && IsContinuation(verb, statementColumn))
+            {
+                Advance();
+                breakNext = true;
+                continue;
+            }
+            if (AtStatementEnd || Current.Kind == TokenKind.Comment || (Current.Kind == TokenKind.LBrace && !IsVarRefAt(0))) break;
+
             var before = index;
-            var glued = terms.Count > 0 && !Current.LeadingSpace;
-            var term = ParseTerm();
-            if (term is not null) terms.Add(glued ? term with { Glued = true } : term);
+            var glued = terms.Count > 0 && !Current.LeadingSpace && !breakNext;
+            Term? term;
+            if (chordMode && !(Current.Kind == TokenKind.Identifier && hints.IsOptionOf(verb, Current.Text)))
+            {
+                term = ParseChord();
+            }
+            else
+            {
+                chordMode = false;
+                term = ParseFullTerm();
+            }
+            if (term is not null)
+            {
+                terms.Add(term with { Glued = glued, BreakBefore = breakNext });
+                breakNext = false;
+            }
             if (index == before) Advance(); // guarantee progress
         }
         return terms;
     }
+
+    /// <summary>An indented next line starting with an option of this verb continues the statement.</summary>
+    bool IsContinuation(string verb, int statementColumn) =>
+        PeekToken(1) is { Kind: TokenKind.Identifier } next
+        && next.Span.Start.Column > statementColumn
+        && hints.IsOptionOf(verb, next.Text);
+
+    ChordTerm ParseChord()
+    {
+        var first = Advance();
+        var text = first.Text;
+        while (!Current.LeadingSpace
+               && Current.Kind is not (TokenKind.Newline or TokenKind.Semicolon or TokenKind.RBrace or TokenKind.EndOfFile or TokenKind.Comment))
+        {
+            text += Advance().Text;
+        }
+        return new ChordTerm(text, new SourceSpan(first.Span.Start, last.Span.End));
+    }
+
+    Term? ParseFullTerm() => ParseTerm() is { } t ? ParsePostfix(t) : null;
 
     Term? ParseTerm()
     {
@@ -32,7 +73,17 @@ sealed partial class Parser
             case TokenKind.Number:
                 Advance();
                 return new NumberTerm(t.Number, t.Text, t.Span);
-            case TokenKind.Duration or TokenKind.Scale or TokenKind.Percent or TokenKind.Angle or TokenKind.Dimension:
+            case TokenKind.Duration:
+                Advance();
+                var duration = Unit(t, 1, t.Span, t.Text);
+                if (Current is { Kind: TokenKind.Slash, LeadingSpace: false } && PeekToken(1) is { Kind: TokenKind.Identifier, LeadingSpace: false } per)
+                {
+                    Advance();
+                    Advance();
+                    return new RateTerm(duration, per.Text, SourceSpan.Cover(t.Span, per.Span));
+                }
+                return duration;
+            case TokenKind.Scale or TokenKind.Percent or TokenKind.Angle or TokenKind.Dimension:
                 Advance();
                 return Unit(t, 1, t.Span, t.Text);
             case TokenKind.Size:
@@ -54,6 +105,15 @@ sealed partial class Parser
                 return new VarTerm(v.Text, SourceSpan.Cover(t.Span, close.Span));
             case TokenKind.LParen:
                 return ParsePoint();
+            case TokenKind.LBracket:
+                var open = Advance();
+                var items = ParseCommaList(TokenKind.RBracket, open);
+                return new ListTerm(items, new SourceSpan(open.Span.Start, last.Span.End));
+            case TokenKind.Hash:
+                Advance();
+                if (IsColor(t.Text)) return new ColorTerm(t.Text, t.Span);
+                Error(DiagnosticCodes.UnexpectedToken, t.Span, $"Expected a colour like `#7c5cff`, found `{t.Text}`");
+                return null;
             case TokenKind.Identifier:
                 return ParseIdentifierTerm();
             case TokenKind.Bad:
@@ -68,6 +128,9 @@ sealed partial class Parser
                 return new OpTerm(t.Text, t.Span);
         }
     }
+
+    static bool IsColor(string text) =>
+        text.Length - 1 is 3 or 4 or 6 or 8 && text.Skip(1).All(char.IsAsciiHexDigit);
 
     static bool IsNumeric(TokenKind kind) =>
         kind is TokenKind.Number or TokenKind.Duration or TokenKind.Scale or TokenKind.Percent or TokenKind.Angle or TokenKind.Dimension;
@@ -85,7 +148,76 @@ sealed partial class Parser
         return new UnitTerm(kind, sign * t.Number, t.Unit, text, span);
     }
 
-    Term ParsePoint()
+    static bool IsTargetable(Term t) => t switch
+    {
+        SelectorTerm or AttrSelectorTerm or ChainTerm or AnchorTerm or OffsetTerm or MarkerTerm or VarTerm or CallTerm => true,
+        WordTerm { Name: "cursor" or "window" or "focused" or "theme" } => true,
+        _ => false,
+    };
+
+    bool StartsSelectorAt(int offset) =>
+        PeekToken(offset).Kind == TokenKind.Identifier
+        && PeekToken(offset + 1) is { LeadingSpace: false, Kind: TokenKind.Colon or TokenKind.LBracket };
+
+    Term ParsePostfix(Term t)
+    {
+        while (true)
+        {
+            if (t is SelectorTerm or AttrSelectorTerm && Current.Kind == TokenKind.Hash && Current.Text.Length > 1 && Current.Text.Skip(1).All(char.IsAsciiDigit))
+            {
+                var hash = Advance();
+                var n = int.Parse(hash.Text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture);
+                var span = SourceSpan.Cover(t.Span, hash.Span);
+                t = t is SelectorTerm s ? s with { Index = n, Span = span } : ((AttrSelectorTerm)t) with { Index = n, Span = span };
+                continue;
+            }
+            if (!IsTargetable(t)) return t;
+
+            if (Current is { Kind: TokenKind.Dot, LeadingSpace: false } && PeekToken(1) is { Kind: TokenKind.Identifier, LeadingSpace: false })
+            {
+                Advance();
+                var name = Advance();
+                IReadOnlyList<Term>? args = null;
+                if (Current is { Kind: TokenKind.LParen, LeadingSpace: false })
+                {
+                    var open = Advance();
+                    args = ParseCommaList(TokenKind.RParen, open);
+                }
+                t = new AnchorTerm(t, name.Text, args, new SourceSpan(t.Span.Start, last.Span.End));
+                continue;
+            }
+            if (Current.Kind is TokenKind.Greater or TokenKind.GreaterGreater && StartsSelectorAt(1))
+            {
+                var direct = Advance().Kind == TokenKind.GreaterGreater;
+                var right = ParseTerm()!;
+                if (right is SelectorTerm or AttrSelectorTerm) right = ParseIndexOnly(right);
+                t = new ChainTerm(t, direct, right, SourceSpan.Cover(t.Span, right.Span));
+                continue;
+            }
+            if (Current.Kind is TokenKind.Plus or TokenKind.Minus && PeekToken(1).Kind == TokenKind.LParen)
+            {
+                var negative = Advance().Kind == TokenKind.Minus;
+                var delta = ParsePoint();
+                t = new OffsetTerm(t, negative, delta, SourceSpan.Cover(t.Span, delta.Span));
+                continue;
+            }
+            return t;
+        }
+    }
+
+    Term ParseIndexOnly(Term t)
+    {
+        if (Current.Kind == TokenKind.Hash && Current.Text.Length > 1 && Current.Text.Skip(1).All(char.IsAsciiDigit))
+        {
+            var hash = Advance();
+            var n = int.Parse(hash.Text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture);
+            var span = SourceSpan.Cover(t.Span, hash.Span);
+            return t is SelectorTerm s ? s with { Index = n, Span = span } : ((AttrSelectorTerm)t) with { Index = n, Span = span };
+        }
+        return t;
+    }
+
+    PointTerm ParsePoint()
     {
         var open = Advance();
         var items = ParseCommaList(TokenKind.RParen, open);
@@ -104,18 +236,18 @@ sealed partial class Parser
         var items = new List<Term>();
         while (Current.Kind != close)
         {
-            if (Current.Kind is TokenKind.EndOfFile or TokenKind.Newline or TokenKind.RBrace or TokenKind.Semicolon)
+            if (Current.Kind is TokenKind.EndOfFile or TokenKind.Newline or TokenKind.RBrace or TokenKind.Semicolon or TokenKind.LBrace)
             {
                 Error(DiagnosticCodes.MissingClose, open.Span, $"Missing `{(close == TokenKind.RParen ? ")" : "]")}` for the `{open.Text}` opened here");
                 return items;
             }
-            if (Current.Kind == TokenKind.Comma)
+            if (Current.Kind is TokenKind.Comma or TokenKind.Comment)
             {
                 Advance();
                 continue;
             }
             var before = index;
-            if (ParseTerm() is { } item) items.Add(item);
+            if (ParseFullTerm() is { } item) items.Add(item);
             if (index == before) Advance();
         }
         Advance();
@@ -147,6 +279,59 @@ sealed partial class Parser
             Error(DiagnosticCodes.UnexpectedToken, Current.Span, $"Expected a string after `{id.Text}:`, like `{id.Text}:\"Name\"`");
             return new WordTerm(id.Text, id.Span);
         }
+        if (Current is { Kind: TokenKind.LBracket, LeadingSpace: false })
+        {
+            return ParseAttrSelector(id);
+        }
+        if (Current is { Kind: TokenKind.LParen, LeadingSpace: false })
+        {
+            var open = Advance();
+            var args = ParseCommaList(TokenKind.RParen, open);
+            return new CallTerm(id.Text, args, new SourceSpan(id.Span.Start, last.Span.End));
+        }
         return new WordTerm(id.Text, id.Span);
+    }
+
+    AttrSelectorTerm ParseAttrSelector(Token kind)
+    {
+        var open = Advance();
+        var attrs = new List<SelectorAttr>();
+        while (Current.Kind != TokenKind.RBracket)
+        {
+            if (Current.Kind is TokenKind.EndOfFile or TokenKind.Newline or TokenKind.RBrace or TokenKind.Semicolon or TokenKind.LBrace)
+            {
+                Error(DiagnosticCodes.MissingClose, open.Span, "Missing `]` for the `[` opened here");
+                return new AttrSelectorTerm(kind.Text, attrs, null, new SourceSpan(kind.Span.Start, last.Span.End));
+            }
+            if (Current.Kind == TokenKind.Comma)
+            {
+                Advance();
+                continue;
+            }
+            if (Current.Kind != TokenKind.Identifier)
+            {
+                Error(DiagnosticCodes.UnexpectedToken, Current.Span, $"Expected an attribute like `name=\"…\"`, found `{Current.Text}`");
+                Advance();
+                continue;
+            }
+            var name = Advance();
+            if (Current.Kind != TokenKind.Equals)
+            {
+                Error(DiagnosticCodes.UnexpectedToken, Current.Span, $"Expected `=` after `{name.Text}`");
+                continue;
+            }
+            Advance();
+            var before = index;
+            var value = ParseTerm();
+            if (value is null)
+            {
+                if (index == before && Current.Kind != TokenKind.RBracket) Advance();
+                Error(DiagnosticCodes.UnexpectedToken, name.Span, $"Attribute `{name.Text}` needs a value");
+                continue;
+            }
+            attrs.Add(new SelectorAttr(name.Text, value, SourceSpan.Cover(name.Span, value.Span)));
+        }
+        Advance();
+        return new AttrSelectorTerm(kind.Text, attrs, null, new SourceSpan(kind.Span.Start, last.Span.End));
     }
 }
