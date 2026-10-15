@@ -165,11 +165,17 @@ sealed partial class Parser(SourceText source, IReadOnlyList<Token> tokens, Diag
     BlockSyntax ParseBlock()
     {
         var open = Advance();
+        Trivia? openComment = null;
+        if (Current.Kind == TokenKind.Comment)
+        {
+            openComment = new Trivia(TriviaKind.Comment, Current.Text, Current.Span);
+            Advance();
+        }
         var statements = ParseStatements(inBlock: true, out var trailing);
         var closed = Current.Kind == TokenKind.RBrace;
         if (closed) Advance();
         else Error(DiagnosticCodes.MissingClose, open.Span, "Missing `}` for the block opened here");
-        return new BlockSyntax(statements, trailing, closed, new SourceSpan(open.Span.Start, last.Span.End));
+        return new BlockSyntax(statements, trailing, closed, new SourceSpan(open.Span.Start, last.Span.End)) { OpenComment = openComment };
     }
 
     void SkipToStatementEnd()
