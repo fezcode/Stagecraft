@@ -92,6 +92,14 @@ public class ParserTermTests
     }
 
     [Fact]
+    public void Var_references_inside_calls_and_lists()
+    {
+        var call = Assert.IsType<CallTerm>(Terms("use merge(tab:\"web\", {api})")[0]);
+        Assert.IsType<VarTerm>(call.Args[1]);
+        Assert.IsType<VarTerm>(Assert.IsType<ListTerm>(Terms("x [ {a}, \"b\" ]")[0]).Items[0]);
+    }
+
+    [Fact]
     public void Glued_terms_are_marked()
     {
         var t = ParserStatementTests.P("keys ctrl+shift", NoSyntaxHints.Instance).Script.Statements[0].Terms;

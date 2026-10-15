@@ -236,7 +236,7 @@ sealed partial class Parser
         var items = new List<Term>();
         while (Current.Kind != close)
         {
-            if (Current.Kind is TokenKind.EndOfFile or TokenKind.Newline or TokenKind.RBrace or TokenKind.Semicolon or TokenKind.LBrace)
+            if (Current.Kind is TokenKind.EndOfFile or TokenKind.Newline or TokenKind.RBrace or TokenKind.Semicolon || (Current.Kind == TokenKind.LBrace && !IsVarRefAt(0)))
             {
                 Error(DiagnosticCodes.MissingClose, open.Span, $"Missing `{(close == TokenKind.RParen ? ")" : "]")}` for the `{open.Text}` opened here");
                 return items;
@@ -298,7 +298,7 @@ sealed partial class Parser
         var attrs = new List<SelectorAttr>();
         while (Current.Kind != TokenKind.RBracket)
         {
-            if (Current.Kind is TokenKind.EndOfFile or TokenKind.Newline or TokenKind.RBrace or TokenKind.Semicolon or TokenKind.LBrace)
+            if (Current.Kind is TokenKind.EndOfFile or TokenKind.Newline or TokenKind.RBrace or TokenKind.Semicolon || (Current.Kind == TokenKind.LBrace && !IsVarRefAt(0)))
             {
                 Error(DiagnosticCodes.MissingClose, open.Span, "Missing `]` for the `[` opened here");
                 return new AttrSelectorTerm(kind.Text, attrs, null, new SourceSpan(kind.Span.Start, last.Span.End));

@@ -34,7 +34,7 @@ public sealed class BoundStatement
     public TimePoint? Pin { get; init; }
 
     /// <summary>The <c>use</c> site this statement was expanded from, if any.</summary>
-    public SourceSpan? ExpandedFrom { get; init; }
+    public SourceSpan? ExpandedFrom { get; internal set; }
 
     /// <summary>The file the statement came from.</summary>
     public string Path { get; init; } = "";
