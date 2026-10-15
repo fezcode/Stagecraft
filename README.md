@@ -31,6 +31,14 @@ studio (Avalonia) lets you write, pick, rehearse, record, scrub a live preview a
 | [05 Phase 4](docs/specs/2026-10-16-05-phase4-studio-design.md) | the Studio desktop app |
 
 Example: [docs/examples/clockt-merge-and-drag.stage](docs/examples/clockt-merge-and-drag.stage).
+Everything the parser and checker accept: [docs/language-reference.md](docs/language-reference.md) (generated).
+Editor highlighting: [syntaxes/stage.tmLanguage.json](syntaxes/stage.tmLanguage.json) (TextMate grammar).
+
+```powershell
+stagecraft check demo.stage    # diagnostics with positions, codes and fixes
+stagecraft fmt demo.stage      # canonical formatting (keeps comments)
+stagecraft plan demo.stage     # the timed plan: scenes, statements, estimated times
+```
 
 ## Build
 

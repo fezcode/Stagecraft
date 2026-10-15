@@ -8,21 +8,18 @@ zooms, keycast, captions, effects, animated hero slides). A desktop Studio (Aval
 
 ## Where the project stands (2026-10-16)
 
-- Created at the end of a clockt session after the owner asked for "a demo recording tool … a domain specific
-  language that has seconds, mouse movements, a cursor (different ones), option to show buttons on screen, dramatic
-  zooms, slides, effects", and later "this tool must be the most comprehensive tool there is".
-- Brainstorming done (superpowers:brainstorming, architectural path). Decisions made **with the owner**:
-  record-raw-then-render pipeline (with direction-aware rotating cursor); C# / .NET / Avalonia / SkiaSharp desktop
-  app; targets by UI Automation names + window-relative coordinates + picked markers (no image matching);
-  "scenes and blocks" script style; PowerPoint-grade hero slides; four phases (runner → renderer → slides → studio).
-- Written specs (00–05) and an example script exist. **No code yet.**
-- **Next steps, in order:**
-  1. The owner reviews the specs (especially overview §9 open questions: name, .NET 10, FFmpeg external,
-     CLI-only phase 1, license, audio out of scope, clockt automation names).
-  2. Apply requested changes to the specs.
-  3. Invoke **superpowers:writing-plans** for **phase 1 only** (spec 02 + the language spec 01), producing
-     `docs/superpowers/plans/2026-10-16-phase1-runner-recording.md` (or dated the day it is written).
-  4. Owner picks the execution method; implement phase 1 with TDD.
+- Specs 00–05 and the example script exist (decisions made with the owner: record-raw-then-render, C#/.NET 10/
+  Avalonia/SkiaSharp, UIA names + window coordinates + markers, scenes-and-blocks, hero slides, four phases).
+  Open questions in overview §9 were taken at their spec defaults when the owner said "start implementing": name
+  Stagecraft, .NET 10, external FFmpeg, CLI-only phase 1, MIT, no audio.
+- Phase 1 is split into plans 1a–1e (table at the top of `docs/superpowers/plans/2026-10-16-phase1a-skeleton-and-language.md`).
+- **Plan 1a is implemented** (branch `phase1a-language`): solution skeleton, release scripts (`version.ps1`,
+  `build.ps1`, `installer.ps1`, `forge.toml`), the complete `Stagecraft.Lang` (lexer, parser, formatter, registry-driven
+  binder, checker, planner), the CLI commands `check`, `fmt`, `plan`, the generated `docs/language-reference.md` and the
+  TextMate grammar. The clockt example checks clean.
+- **Next:** write plan 1b (spec 02 §11 slices 3–4: `Stagecraft.Timeline` take/event model and the runner core with
+  fakes), then 1c (input driver, window control, UIA resolver, `dry-run`, `rehearse`), 1d (WGC capture + FFmpeg,
+  `run`), 1e (TargetApp + RealScreen tests, `pick`, `render --plain`, exit demo).
 
 ## Owner preferences learned (from the clockt project)
 
