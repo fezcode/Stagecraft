@@ -51,8 +51,14 @@ internal sealed class Expander(IFileSystem fs, DiagnosticSink sink)
         public IEnumerable<string> AllDefines() => Defines.Keys.Concat(Parent?.AllDefines() ?? []);
     }
 
+    /// <summary>Caps on <c>use</c> expansion so a script cannot hang or overflow the checker.</summary>
+    public const int MaxExpandedStatements = 100_000, MaxUseDepth = 64;
+
     readonly Scope global = new(null);
     readonly Stack<string> active = new();
+    readonly HashSet<string> loaded = new(StringComparer.OrdinalIgnoreCase);
+    int expanded;
+    bool capReported;
 
     /// <summary>Marker statements from imports and the sidecar, to be bound at file level.</summary>
     public List<ExpandedStatement> ImportedMarkers { get; } = [];
@@ -83,6 +89,7 @@ internal sealed class Expander(IFileSystem fs, DiagnosticSink sink)
                 bag.Error(DiagnosticCodes.ImportProblem, s.Span, $"Import cycle: {string.Join(" → ", names)}");
                 continue;
             }
+            if (!loaded.Add(target)) continue; // diamond or repeated import: load each file once
             if (!fs.FileExists(target))
             {
                 bag.Error(DiagnosticCodes.ImportProblem, s.Span, $"Import not found: `{file.Value.ConstantText}` (looked for {target})");
@@ -157,6 +164,7 @@ internal sealed class Expander(IFileSystem fs, DiagnosticSink sink)
                     if (ExpandUse(s, scope, path) is { } expanded) output.Add(expanded);
                     continue;
             }
+            expanded++;
             var rewritten = Rewrite(s, scope, path);
             var children = s.Block is null ? [] : Walk(s.Block.Statements, new Scope(scope), path, expandedFrom, topLevel: false);
             output.Add(new ExpandedStatement(rewritten, children, expandedFrom, path));
@@ -183,6 +191,16 @@ internal sealed class Expander(IFileSystem fs, DiagnosticSink sink)
         {
             bag.Error(DiagnosticCodes.WrongArgumentCount, s.Span,
                 $"`{name}` takes {define.Params.Count} argument{(define.Params.Count == 1 ? "" : "s")}, got {args.Count}");
+            return null;
+        }
+        if (expanded > MaxExpandedStatements || active.Count >= MaxUseDepth)
+        {
+            if (!capReported)
+            {
+                bag.Error(DiagnosticCodes.RecursiveDefine, s.Span,
+                    $"`use` expansion produced too many statements (more than {MaxExpandedStatements:N0}, or defines nested more than {MaxUseDepth} deep)");
+                capReported = true;
+            }
             return null;
         }
         if (active.Contains(name))

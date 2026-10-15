@@ -10,7 +10,10 @@ public interface IFileSystem
 public sealed class PhysicalFileSystem : IFileSystem
 {
     public bool FileExists(string path) => File.Exists(path);
-    public string ReadAllText(string path) => File.ReadAllText(path);
+    /// <summary>Decodes UTF-8 without stripping a BOM, so <see cref="SourceText.HasBom"/> can see it.</summary>
+    public string ReadAllText(string path) => ReadKeepingBom(path);
+
+    public static string ReadKeepingBom(string path) => new System.Text.UTF8Encoding(false).GetString(File.ReadAllBytes(path));
 }
 
 /// <summary>In-memory files for tests; keys are normalised with <see cref="Path.GetFullPath(string)"/>.</summary>

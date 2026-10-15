@@ -44,7 +44,7 @@ sealed partial class Parser(SourceText source, IReadOnlyList<Token> tokens, Diag
     public ScriptSyntax ParseScript()
     {
         var statements = ParseStatements(inBlock: false, out var trailing);
-        return new ScriptSyntax(source.Path, statements, trailing, source);
+        return new ScriptSyntax(source.Path, statements, trailing, source) { InnerComments = innerComments };
     }
 
     List<StatementSyntax> ParseStatements(bool inBlock, out List<Trivia> trailing)
@@ -109,9 +109,8 @@ sealed partial class Parser(SourceText source, IReadOnlyList<Token> tokens, Diag
                 fromTake = true;
                 Advance();
             }
-            if (Current.Kind == TokenKind.Duration)
+            if (Current.Kind == TokenKind.Duration && ParseTerm() is UnitTerm time)
             {
-                var time = (UnitTerm)ParseTerm()!;
                 pin = new PinSyntax(fromTake, time, SourceSpan.Cover(first.Span, time.Span));
             }
             else
@@ -165,6 +164,23 @@ sealed partial class Parser(SourceText source, IReadOnlyList<Token> tokens, Diag
     BlockSyntax ParseBlock()
     {
         var open = Advance();
+        if (!EnterNesting(open))
+        {
+            SkipNested(TokenKind.LBrace, TokenKind.RBrace);
+            return new BlockSyntax([], [], true, new SourceSpan(open.Span.Start, last.Span.End));
+        }
+        try
+        {
+            return ParseBlockBody(open);
+        }
+        finally
+        {
+            nesting--;
+        }
+    }
+
+    BlockSyntax ParseBlockBody(Token open)
+    {
         Trivia? openComment = null;
         if (Current.Kind == TokenKind.Comment)
         {
@@ -181,5 +197,38 @@ sealed partial class Parser(SourceText source, IReadOnlyList<Token> tokens, Diag
     void SkipToStatementEnd()
     {
         while (!AtStatementEnd) Advance();
+    }
+
+    /// <summary>Blocks, parentheses and brackets nest at most this deep, so deep input cannot overflow the stack.</summary>
+    public const int MaxNesting = 64;
+
+    int nesting;
+
+    readonly List<Trivia> innerComments = [];
+
+    /// <summary>Comments inside ( ) or [ ] have no place in the tree; the formatter refuses rather than drop them.</summary>
+    void InnerComment(Token comment) => innerComments.Add(new Trivia(TriviaKind.Comment, comment.Text, comment.Span));
+
+    bool EnterNesting(Token open)
+    {
+        if (nesting >= MaxNesting)
+        {
+            Error(DiagnosticCodes.OutOfRange, open.Span, $"Nesting is too deep (more than {MaxNesting} levels of blocks, parentheses or brackets)");
+            return false;
+        }
+        nesting++;
+        return true;
+    }
+
+    /// <summary>Skips to the closer matching an opener already consumed (or to the end of the file).</summary>
+    void SkipNested(TokenKind openKind, TokenKind closeKind)
+    {
+        var depth = 1;
+        while (Current.Kind != TokenKind.EndOfFile)
+        {
+            var t = Advance();
+            if (t.Kind == openKind) depth++;
+            else if (t.Kind == closeKind && --depth == 0) return;
+        }
     }
 }

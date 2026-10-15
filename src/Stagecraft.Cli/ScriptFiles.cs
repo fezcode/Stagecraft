@@ -13,7 +13,7 @@ public sealed class PhysicalScriptFiles : IScriptFiles
 {
     public bool FileExists(string path) => File.Exists(path);
 
-    public string ReadAllText(string path) => File.ReadAllText(path);
+    public string ReadAllText(string path) => PhysicalFileSystem.ReadKeepingBom(path);
 
     public void WriteAllText(string path, string text, bool bom) => File.WriteAllText(path, text, new UTF8Encoding(bom));
 }

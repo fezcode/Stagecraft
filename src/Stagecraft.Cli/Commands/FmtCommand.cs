@@ -16,6 +16,13 @@ static class FmtCommand
             return ExitCodes.ScriptError;
         }
         var source = parsed.Script.Source;
+        if (parsed.Script.InnerComments.Count > 0)
+        {
+            var c = parsed.Script.InnerComments[0];
+            stderr.WriteLine($"stagecraft fmt: {args.Script} was not changed: the comment `{c.Text}` at {c.Span.Start} sits inside ( ) or [ ] "
+                             + "and would be lost; move it to the end of the statement or onto its own line.");
+            return ExitCodes.ScriptError;
+        }
         var formatted = StageFormatter.Format(parsed);
         if (formatted == source.Text)
         {

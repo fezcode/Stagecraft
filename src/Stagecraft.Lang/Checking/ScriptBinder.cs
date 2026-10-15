@@ -46,7 +46,7 @@ internal sealed class ScriptBinder(StatementRegistry registry, DiagnosticSink si
             switch (b.Verb)
             {
                 case "title": header = header with { Title = v.GetOrDefault<StringLiteral>("text")?.Display }; break;
-                case "output": header = header with { Output = v.Get<StringLiteral>("path") }; break;
+                case "output": header = header with { Output = v.GetOrDefault<StringLiteral>("path") }; break;
                 case "canvas":
                     if (v.Has("size"))
                     {

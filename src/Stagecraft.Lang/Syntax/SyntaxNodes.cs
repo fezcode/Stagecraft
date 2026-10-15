@@ -24,7 +24,11 @@ public sealed record StatementSyntax(string Verb, SourceSpan VerbSpan, IReadOnly
     public Trivia? TrailingComment { get; init; }
 }
 
-public sealed record ScriptSyntax(string Path, IReadOnlyList<StatementSyntax> Statements, IReadOnlyList<Trivia> TrailingTrivia, SourceText Source);
+public sealed record ScriptSyntax(string Path, IReadOnlyList<StatementSyntax> Statements, IReadOnlyList<Trivia> TrailingTrivia, SourceText Source)
+{
+    /// <summary>Comments inside ( ) or [ ]: kept out of the tree, so the formatter refuses rather than drop them.</summary>
+    public IReadOnlyList<Trivia> InnerComments { get; init; } = [];
+}
 
 public sealed record ParseResult(ScriptSyntax Script, IReadOnlyList<Diagnostic> Diagnostics)
 {

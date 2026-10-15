@@ -135,6 +135,14 @@ public static class StatementBinder
                 rest.Add(cursor.Take());
                 continue;
             }
+            if (positionals.Skip(posIndex).FirstOrDefault(p => !values.Has(p.Name)) is { Type: ValueType.Condition } condition)
+            {
+                // Let the condition binder explain what is wrong (`visibel`, a dangling `and`) instead of a generic error.
+                BindValue(condition, cursor, bind, spec.FullName, s.Span, strict: false);
+                attempted.Add(condition.Name);
+                posIndex = positionals.Count;
+                continue;
+            }
             if (t is WordTerm misspelt && MisspeltPositional(positionals, posIndex, values, options, misspelt.Name) is { } index)
             {
                 // e.g. `cursor arrow-modrn`: report it as an unknown cursor style, not as an unknown option.

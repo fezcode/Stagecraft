@@ -80,11 +80,26 @@ public static class CliApp
             stderr.WriteLine($"stagecraft {command.Name}: missing <script>. Run 'stagecraft {command.Name} --help'.");
             return ExitCodes.ScriptError;
         }
-        if (!files.FileExists(script))
+        try
         {
-            stderr.WriteLine($"stagecraft: file not found: {script}");
-            return ExitCodes.ScriptError;
+            if (!files.FileExists(script))
+            {
+                stderr.WriteLine($"stagecraft: file not found: {script}");
+                return ExitCodes.ScriptError;
+            }
+            return command.Run(new CommandArgs(script, flags), stdout, stderr, files);
         }
-        return command.Run(new CommandArgs(script, flags), stdout, stderr, files);
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            stderr.WriteLine($"stagecraft {command.Name}: {ex.Message}");
+            return ExitCodes.Environment;
+        }
+#pragma warning disable CA1031 // last-resort handler: report instead of crashing with a stack trace
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            stderr.WriteLine($"stagecraft {command.Name}: internal error ({ex.GetType().Name}: {ex.Message}). Please report this with the script that caused it.");
+            return ExitCodes.RuntimeFailure;
+        }
     }
 }

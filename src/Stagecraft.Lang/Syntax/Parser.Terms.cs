@@ -165,10 +165,7 @@ sealed partial class Parser
         {
             if (t is SelectorTerm or AttrSelectorTerm && Current.Kind == TokenKind.Hash && Current.Text.Length > 1 && Current.Text.Skip(1).All(char.IsAsciiDigit))
             {
-                var hash = Advance();
-                var n = int.Parse(hash.Text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture);
-                var span = SourceSpan.Cover(t.Span, hash.Span);
-                t = t is SelectorTerm s ? s with { Index = n, Span = span } : ((AttrSelectorTerm)t) with { Index = n, Span = span };
+                t = ParseIndexOnly(t);
                 continue;
             }
             if (!IsTargetable(t)) return t;
@@ -210,7 +207,11 @@ sealed partial class Parser
         if (Current.Kind == TokenKind.Hash && Current.Text.Length > 1 && Current.Text.Skip(1).All(char.IsAsciiDigit))
         {
             var hash = Advance();
-            var n = int.Parse(hash.Text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture);
+            if (!int.TryParse(hash.Text.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) || n < 1)
+            {
+                Error(DiagnosticCodes.OutOfRange, hash.Span, $"`{hash.Text}` is not a valid index; matches are numbered from #1");
+                return t;
+            }
             var span = SourceSpan.Cover(t.Span, hash.Span);
             return t is SelectorTerm s ? s with { Index = n, Span = span } : ((AttrSelectorTerm)t) with { Index = n, Span = span };
         }
@@ -234,16 +235,39 @@ sealed partial class Parser
     List<Term> ParseCommaList(TokenKind close, Token open)
     {
         var items = new List<Term>();
+        if (!EnterNesting(open))
+        {
+            SkipNested(open.Kind, close);
+            return items;
+        }
+        try
+        {
+            ParseCommaItems(close, open, items);
+        }
+        finally
+        {
+            nesting--;
+        }
+        return items;
+    }
+
+    void ParseCommaItems(TokenKind close, Token open, List<Term> items)
+    {
         while (Current.Kind != close)
         {
             if (Current.Kind is TokenKind.EndOfFile or TokenKind.Newline or TokenKind.RBrace or TokenKind.Semicolon || (Current.Kind == TokenKind.LBrace && !IsVarRefAt(0)))
             {
                 Error(DiagnosticCodes.MissingClose, open.Span, $"Missing `{(close == TokenKind.RParen ? ")" : "]")}` for the `{open.Text}` opened here");
-                return items;
+                return;
             }
-            if (Current.Kind is TokenKind.Comma or TokenKind.Comment)
+            if (Current.Kind == TokenKind.Comma)
             {
                 Advance();
+                continue;
+            }
+            if (Current.Kind == TokenKind.Comment)
+            {
+                InnerComment(Advance());
                 continue;
             }
             var before = index;
@@ -251,7 +275,6 @@ sealed partial class Parser
             if (index == before) Advance();
         }
         Advance();
-        return items;
     }
 
     Term ParseIdentifierTerm()
@@ -295,6 +318,23 @@ sealed partial class Parser
     AttrSelectorTerm ParseAttrSelector(Token kind)
     {
         var open = Advance();
+        if (!EnterNesting(open))
+        {
+            SkipNested(TokenKind.LBracket, TokenKind.RBracket);
+            return new AttrSelectorTerm(kind.Text, [], null, new SourceSpan(kind.Span.Start, last.Span.End));
+        }
+        try
+        {
+            return ParseAttrSelectorBody(kind, open);
+        }
+        finally
+        {
+            nesting--;
+        }
+    }
+
+    AttrSelectorTerm ParseAttrSelectorBody(Token kind, Token open)
+    {
         var attrs = new List<SelectorAttr>();
         while (Current.Kind != TokenKind.RBracket)
         {
@@ -306,6 +346,11 @@ sealed partial class Parser
             if (Current.Kind == TokenKind.Comma)
             {
                 Advance();
+                continue;
+            }
+            if (Current.Kind == TokenKind.Comment)
+            {
+                InnerComment(Advance());
                 continue;
             }
             if (Current.Kind != TokenKind.Identifier)

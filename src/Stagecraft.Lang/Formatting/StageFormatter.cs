@@ -15,6 +15,12 @@ public static class StageFormatter
     {
         ArgumentNullException.ThrowIfNull(parsed);
         if (parsed.HasErrors) throw new InvalidOperationException("Cannot format a script with syntax errors.");
+        if (parsed.Script.InnerComments.Count > 0)
+        {
+            var c = parsed.Script.InnerComments[0];
+            throw new InvalidOperationException(
+                $"Cannot format: the comment `{c.Text}` at {c.Span.Start} sits inside ( ) or [ ] and would be lost; move it to the end of the statement or onto its own line.");
+        }
         var w = new Writer();
         w.Body(parsed.Script.Statements, parsed.Script.TrailingTrivia, 0);
         var text = w.ToString();
