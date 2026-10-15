@@ -13,7 +13,7 @@ zooms, keycast, captions, effects, animated hero slides). A desktop Studio (Aval
   Open questions in overview §9 were taken at their spec defaults when the owner said "start implementing": name
   Stagecraft, .NET 10, external FFmpeg, CLI-only phase 1, MIT, no audio.
 - Phase 1 is split into plans 1a–1e (table at the top of `docs/superpowers/plans/2026-10-16-phase1a-skeleton-and-language.md`).
-- **Plan 1a is implemented** (branch `phase1a-language`): solution skeleton, release scripts (`version.ps1`,
+- **Plan 1a is implemented** (merged to `main`): solution skeleton, release scripts (`version.ps1`,
   `build.ps1`, `installer.ps1`, `forge.toml`), the complete `Stagecraft.Lang` (lexer, parser, formatter, registry-driven
   binder, checker, planner), the CLI commands `check`, `fmt`, `plan`, the generated `docs/language-reference.md` and the
   TextMate grammar. The clockt example checks clean.
