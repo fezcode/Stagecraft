@@ -94,7 +94,7 @@ public class ParserTermTests
     [Fact]
     public void Glued_terms_are_marked()
     {
-        var t = ParserStatementTests.P("keys ctrl+shift").Script.Statements[0].Terms; // no chord hints
+        var t = ParserStatementTests.P("keys ctrl+shift", NoSyntaxHints.Instance).Script.Statements[0].Terms;
         Assert.False(t[0].Glued);
         Assert.True(t[1].Glued);
         Assert.True(t[2].Glued);

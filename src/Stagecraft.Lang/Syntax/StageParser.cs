@@ -5,7 +5,8 @@ namespace Stagecraft.Lang.Syntax;
 
 public static class StageParser
 {
-    public static ISyntaxHints DefaultHints { get; set; } = NoSyntaxHints.Instance;
+    /// <summary>Verb knowledge for chords and continuation lines; the language's statement registry.</summary>
+    public static ISyntaxHints DefaultHints { get; set; } = Registry.StatementRegistry.Default;
 
     public static ParseResult Parse(string text, string path, ISyntaxHints? hints = null)
     {
