@@ -1,0 +1,69 @@
+[app]
+name    = "Stagecraft"
+version = "0.1.0"
+id      = "io.fezcode.stagecraft"
+icon    = "assets/icon/stagecraft.ico"
+
+[meta]
+publisher = "Samil Bulbul"
+comments  = "Scripted demo videos for Windows applications"
+
+[ui]
+theme        = "mica"
+window_title = "Stagecraft Setup"
+
+[install]
+default_dir = "${LOCALAPPDATA}/Programs/Stagecraft"
+
+# Takes, renders and project folders belong to the user and are never touched. Settings live in
+# %APPDATA%\fezcode\Stagecraft and are only removed when the user ticks "Also remove my settings and data".
+[uninstall]
+settings_dirs = ["${APPDATA}/fezcode/Stagecraft"]
+
+[[steps]]
+type  = "welcome"
+title = "Stagecraft 0.1.0"
+body  = "This wizard will install Stagecraft 0.1.0 on your computer.\n\nStagecraft turns a .stage script into a produced demo video: it drives real Windows applications, records only the declared window and renders cursor, zooms, captions and slides.\n\nClick Next to continue."
+
+[[steps]]
+type  = "license"
+title = "License Agreement"
+body  = "Please review the license terms below before continuing the installation."
+file  = "LICENSE.txt"
+
+[[steps]]
+type  = "folder"
+title = "Select Folder"
+body  = "Choose where to install Stagecraft 0.1.0."
+
+[[steps]]
+type  = "install"
+title = "Installing..."
+body  = "Copying files to your system."
+
+[[steps]]
+type  = "finish"
+title = "Installation Complete"
+body  = "Stagecraft has been installed and added to your PATH.\n\nOpen a new terminal and run `stagecraft --help`.\n\nClick Finish to close the installer."
+
+[[dirs]]
+# installer.ps1 supports win-x64 only; keep its RID aligned with this payload.
+src = "dist/win-x64"
+dst = "${INSTALLDIR}"
+
+[[env]]
+scope   = "user"
+name    = "PATH"
+prepend = "${INSTALLDIR}"
+
+[[registry]]
+hive  = "HKCU"
+key   = 'Software\fezcode\Stagecraft'
+value = "InstallDir"
+data  = "${INSTALLDIR}"
+
+[[registry]]
+hive  = "HKCU"
+key   = 'Software\fezcode\Stagecraft'
+value = "Version"
+data  = "0.1.0"

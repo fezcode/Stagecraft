@@ -9,3 +9,5 @@ render-cache/
 *.mkv
 *.mp4
 !docs/media/*.mp4
+dist/
+.superpowers/

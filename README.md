@@ -19,7 +19,7 @@ event log, and renders the final video: a vector cursor that rotates toward wher
 zooms, keycast and captions, privacy redaction, transitions, and PowerPoint-grade animated hero slides. A desktop
 studio (Avalonia) lets you write, pick, rehearse, record, scrub a live preview and render.
 
-**Status:** design phase — no code yet. Start with the specs:
+**Status:** phase 1 in progress — the `.stage` language and the CLI (`check`, `fmt`, `plan`). The specs:
 
 | Spec | Topic |
 |---|---|
@@ -31,3 +31,13 @@ studio (Avalonia) lets you write, pick, rehearse, record, scrub a live preview a
 | [05 Phase 4](docs/specs/2026-10-16-05-phase4-studio-design.md) | the Studio desktop app |
 
 Example: [docs/examples/clockt-merge-and-drag.stage](docs/examples/clockt-merge-and-drag.stage).
+
+## Build
+
+Requires the .NET 10 SDK (pinned in `global.json`) on Windows.
+
+```powershell
+dotnet test                 # unit tests (tests that move the real mouse are opt-in: Category=RealScreen)
+./build.ps1                 # build, test and publish the self-contained CLI to dist/win-x64
+./installer.ps1 -SkipBuild  # Forge installer → dist/installer/Stagecraft-Setup-<version>.exe
+```

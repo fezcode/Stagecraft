@@ -1,0 +1,50 @@
+using Stagecraft.Cli;
+using Xunit;
+
+public class CliAppTests
+{
+    static (int code, string stdout, string stderr) Run(params string[] args)
+    {
+        var o = new StringWriter(); var e = new StringWriter();
+        var code = CliApp.Run(args, o, e);
+        return (code, o.ToString(), e.ToString());
+    }
+
+    [Theory]
+    [InlineData("-v")]
+    [InlineData("--version")]
+    public void Version_prints_name_and_version(string flag)
+    {
+        var (code, stdout, _) = Run(flag);
+        Assert.Equal(0, code);
+        Assert.Equal("stagecraft 0.1.0", stdout.Trim());
+    }
+
+    [Theory]
+    [InlineData("-h")]
+    [InlineData("--help")]
+    public void Help_lists_flags(string flag)
+    {
+        var (code, stdout, _) = Run(flag);
+        Assert.Equal(0, code);
+        Assert.Contains("--help", stdout);
+        Assert.Contains("--version", stdout);
+    }
+
+    [Fact]
+    public void No_arguments_prints_help_and_succeeds()
+    {
+        var (code, stdout, _) = Run();
+        Assert.Equal(0, code);
+        Assert.Contains("Usage: stagecraft", stdout);
+    }
+
+    [Fact]
+    public void Unknown_command_is_a_script_error_with_hint()
+    {
+        var (code, _, stderr) = Run("frobnicate");
+        Assert.Equal(1, code);
+        Assert.Contains("unknown command 'frobnicate'", stderr);
+        Assert.Contains("stagecraft --help", stderr);
+    }
+}
