@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+takes/
+out/
+render-cache/
+*.mkv
+*.mp4
+!docs/media/*.mp4

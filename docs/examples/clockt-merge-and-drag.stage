@@ -1,0 +1,124 @@
+# The clockt v0.5.27 demo ("merge tabs and drag panes"), as it would be written in Stagecraft.
+# The original was recorded by hand on 2026-10-15 with a PowerShell script, pixel coordinates and ffmpeg gdigrab.
+# This version is the phase 1 exit demo (live part) and the phase 2/3 showcase (render + slides).
+
+title  "clockt — merge tabs, move panes"
+output "out/clockt-merge-and-drag.mp4"
+canvas 1920x1080 fps 60
+use preset "screen-studio"
+theme "midnight"
+cursor arrow-modern size 1.15 tilt on ripple on
+
+# ---- the app, isolated and neutral: no personal paths, names or shell profile ever on screen -------------------
+target "clockt" {
+  launch r"D:\Workhammer\clockt\src\Clockt.Host\bin\Debug\net9.0-windows10.0.19041.0\clockt.exe" cwd r"D:\clockt-demo"
+  env CLOCKT_HOME = "{take}/clockt-home"          # fresh data folder per take
+  env CLOCKT_PIPE = "stagecraft-{run-id}"         # never talks to the installed clockt's daemon
+  window title ~ "^clockt" process "clockt.exe"
+  place on monitor 2 at (480, 213) size 1600x960  # the empty second monitor
+  ready when ui:"New Terminal" visible timeout 20s
+  close on finish
+
+  # clockt's sidebar rows and pane headers are custom controls; teach the resolver what "tab" and "pane" mean.
+  # (Requires clockt to set AutomationProperties.Name on SidebarItem / PaneFrame — see overview §9 Q7.)
+  role tab  = ui[class="SidebarItem", name={name}]
+  role pane = ui[class="PaneFrame", name={name}]
+  part header of pane = ui[class="PaneHeader"]
+}
+capture window "clockt"
+
+# Config written into the isolated home before launch: plain PowerShell without the user's profile, neutral cwd.
+run "pwsh -NoProfile -File setup/write-clockt-config.ps1 -Home '{take}/clockt-home'" wait
+
+# Illustrative: clockt's `send` addresses a session by name or id. Literal braces are doubled ({{ }}) because
+# {name} inside a string is interpolation.
+define live-output(session, line, every) {
+  run "clockt send {session} \"cls; while(1){{ '{line}'; sleep {every} }}\"" wait
+}
+
+# ---- setup scene: not shown (cut) -------------------------------------------------------------------------------
+scene "setup" hidden {                             # runs live, but the renderer leaves it out of the video
+  run "clockt workspace rename api --index 0" wait
+  run "clockt workspace new web" wait
+  run "clockt workspace new worker" wait
+  run "clockt workspace new tests" wait
+  use live-output("api",    "api  GET /health  200", "1")
+  use live-output("web",    "web  hot update  src/App.tsx", "2")
+  use live-output("worker", "worker  job done", "1.5")
+  click tab:"api"
+  wait 3s                                          # let every shell print something
+}
+
+# ---- the video ----------------------------------------------------------------------------------------------------
+scene "Intro" {
+  slide hero 3.5s transition zoom-blur {
+    kicker   "clockt 0.5.27"
+    title    "Merge tabs. Move panes."
+    subtitle "Two tabs become one — and no shell restarts."
+    background mesh accent ink animate drift
+    animate title rise 600ms stagger words 60ms
+  }
+}
+
+scene "Merge tabs by dragging" transition fade 0.4s {
+  slide feature 3s over position bottom height 30% {
+    icon lucide:"git-merge" ; title "Drop a tab on the middle of another"
+  }
+  move to tab:"web"
+  together {
+    drag to tab:"api".middle 0.9s pause-after 800ms
+    caption "drop on the middle to merge" 2.4s style lower-third
+  }
+  wait 1.2s
+  move to tab:"worker"
+  drag to tab:"api".middle 0.9s pause-after 800ms
+  highlight pane:"worker" 1.2s style glow
+  wait 1s
+}
+
+scene "Drag panes into place" {
+  together {
+    zoom to pane:"worker".header 1.5x 0.8s
+    sequence {
+      wait 300ms
+      move to pane:"worker".header
+    }
+  }
+  together {
+    drag to pane:"api".bottom 1.1s pause-after 700ms
+    follow cursor 1.5x
+    callout "the half it will take lights up" pointing pane:"api".bottom 2s
+  }
+  follow off
+  zoom out 0.7s
+  wait 1.2s
+}
+
+scene "Back to its own tab" {
+  right-click pane:"web".header
+  wait 900ms
+  click menu:"Move Pane to New Tab"
+  caption "shell keeps running — and keeps its name" 2.2s
+  wait 1.8s
+}
+
+scene "Or use the menu" {
+  right-click tab:"tests"
+  hover menu:"Merge Into" 900ms
+  click item:"api"
+  keycast on show-mouse on
+  wait 1s
+  keys ctrl+shift+p
+  type "merge" 60ms/char
+  wait 1.5s
+  keys escape
+  wait 1s
+}
+
+scene "End" {
+  slide stats 3s { stat "0" label "shells restarted" ; stat "3" label "ways to merge" ; animate stats count-up }
+  slide end 3s {
+    title "github.com/fezcode/clockt"
+    logo  "D:/Workhammer/clockt/assets/icon.svg"
+  }
+}
