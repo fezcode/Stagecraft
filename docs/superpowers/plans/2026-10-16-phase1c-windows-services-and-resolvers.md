@@ -249,11 +249,11 @@ deterministically without moving the real mouse or touching real windows during 
     and optionally calling `IHighlightOverlay.HighlightAsync`.
   - Always closes targets that were launched by the dry-run in `finally`.
 
-- [ ] **Step 1: Write failing tests in `DryRunInspectorTests.cs`**
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `DryRunInspector` and `Win32HighlightOverlay`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add DryRunInspector and Win32 highlight overlay`
+- [x] **Step 1: Write failing tests in `DryRunInspectorTests.cs`**
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `DryRunInspector` and `Win32HighlightOverlay`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add DryRunInspector and Win32 highlight overlay`
 
 ---
 
