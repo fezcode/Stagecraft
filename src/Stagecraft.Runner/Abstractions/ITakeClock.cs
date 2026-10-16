@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Stagecraft.Runner.Win32;
 
 namespace Stagecraft.Runner.Abstractions;
 
@@ -16,7 +17,7 @@ public interface ITakeClock
     Task WaitUntilAsync(double targetTimeSeconds, CancellationToken ct = default);
 }
 
-/// <summary>High-resolution QPC clock (<see cref="Stopwatch.GetTimestamp"/>).</summary>
+/// <summary>High-resolution QPC clock (<see cref="Stopwatch.GetTimestamp"/>) with <see cref="HighResTimer"/> delays.</summary>
 public sealed class QpcTakeClock : ITakeClock
 {
     long t0Qpc;
@@ -34,11 +35,8 @@ public sealed class QpcTakeClock : ITakeClock
         started = true;
     }
 
-    public async Task DelayAsync(double seconds, CancellationToken ct = default)
-    {
-        if (seconds <= 0) return;
-        await Task.Delay(TimeSpan.FromSeconds(seconds), ct).ConfigureAwait(false);
-    }
+    public Task DelayAsync(double seconds, CancellationToken ct = default) =>
+        HighResTimer.DelayAsync(seconds, ct);
 
     public async Task WaitUntilAsync(double targetTimeSeconds, CancellationToken ct = default)
     {
