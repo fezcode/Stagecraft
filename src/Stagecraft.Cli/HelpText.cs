@@ -8,9 +8,11 @@ static class HelpText
         Usage: stagecraft <command> [options]
 
         Commands:
-          check <script> [--json]   Parse and validate a script; exit 1 on errors
-          fmt <script> [--check]    Format a script in place, or verify its formatting
-          plan <script> [--json]    Print the timed plan: scenes, statements, estimated times
+          check <script> [--json]               Parse and validate a script; exit 1 on errors
+          fmt <script> [--check]                Format a script in place, or verify its formatting
+          plan <script> [--json]                Print the timed plan: scenes, statements, estimated times
+          dry-run <script> [--highlight]        Launch/attach targets and resolve every target without input
+          rehearse <script> [--speed <n>]       Run live with input and no capture; logs step timings
 
         Options:
           -h, --help       Show help (also: stagecraft <command> --help)
@@ -56,6 +58,31 @@ static class HelpText
             Options:
               --json       Machine-readable output
               -h, --help   Show this help
+
+            """,
+        "dry-run" => """
+            Usage: stagecraft dry-run <script> [--highlight] [--yes]
+
+            Launches or attaches declared targets and resolves every selector, coordinate, marker and rectangle
+            in script order WITHOUT injecting mouse or keyboard input.
+
+            Options:
+              --highlight  Flash a topmost click-through border around each resolved element
+              --yes        Skip the pre-run confirmation prompt
+              -h, --help   Show this help
+
+            """,
+        "rehearse" => """
+            Usage: stagecraft rehearse <script> [--speed <n>] [--from <checkpoint>] [--yes]
+
+            Runs the script against the target application with real mouse and keyboard input, without video
+            capture, and prints the actual step timings. Press Ctrl+Alt+Pause at any time to abort.
+
+            Options:
+              --speed <n>          Multiplier for authored durations (e.g. --speed 2)
+              --from <checkpoint>  Skip live actions before `checkpoint "<name>"`
+              --yes                Skip the pre-run confirmation prompt
+              -h, --help           Show this help
 
             """,
         _ => Root,

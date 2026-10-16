@@ -7,24 +7,54 @@ static class ExitCodes
     public const int Ok = 0, ScriptError = 1, RuntimeFailure = 2, Aborted = 3, Environment = 4;
 }
 
-/// <summary>Parsed arguments of one command: the script path and the flags given.</summary>
-sealed record CommandArgs(string Script, IReadOnlySet<string> Flags)
+/// <summary>Parsed arguments of one command: the script path, boolean flags, and valued options.</summary>
+sealed record CommandArgs(
+    string Script,
+    IReadOnlySet<string> Flags,
+    IReadOnlyDictionary<string, string>? Options = null)
 {
     public bool Has(string flag) => Flags.Contains(flag);
+
+    public bool TryGetOption(string name, out string value)
+    {
+        if (Options is not null && Options.TryGetValue(name, out var v))
+        {
+            value = v;
+            return true;
+        }
+        value = "";
+        return false;
+    }
 }
 
 public static class CliApp
 {
-    sealed record Command(string Name, IReadOnlyList<string> Flags, Func<CommandArgs, TextWriter, TextWriter, IScriptFiles, int> Run);
+    sealed record Command(
+        string Name,
+        IReadOnlyList<string> Flags,
+        IReadOnlyList<string> ValueOptions,
+        Func<CommandArgs, TextWriter, TextWriter, IScriptFiles, IRunnerCliServices?, int> Run);
 
     static readonly Command[] Commands =
     [
-        new("check", ["--json"], CheckCommand.Run),
-        new("fmt", ["--check"], FmtCommand.Run),
-        new("plan", ["--json"], PlanCommand.Run),
+        new("check", ["--json"], [], (a, o, e, f, _) => CheckCommand.Run(a, o, e, f)),
+        new("fmt", ["--check"], [], (a, o, e, f, _) => FmtCommand.Run(a, o, e, f)),
+        new("plan", ["--json"], [], (a, o, e, f, _) => PlanCommand.Run(a, o, e, f)),
+        new("dry-run", ["--highlight", "--yes"], [], (a, o, e, f, s) => RunWithServices(s, svc => DryRunCommand.Run(a, o, e, f, svc))),
+        new("rehearse", ["--yes"], ["--speed", "--from"], (a, o, e, f, s) => RunWithServices(s, svc => RehearseCommand.Run(a, o, e, f, svc))),
     ];
 
-    public static int Run(string[] args, TextWriter stdout, TextWriter stderr, IScriptFiles files)
+    static int RunWithServices(IRunnerCliServices? provided, Func<IRunnerCliServices, int> action)
+    {
+        if (provided is not null)
+        {
+            return action(provided);
+        }
+        using var owned = new WindowsRunnerCliServices();
+        return action(owned);
+    }
+
+    public static int Run(string[] args, TextWriter stdout, TextWriter stderr, IScriptFiles files, IRunnerCliServices? runnerServices = null)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(stdout);
@@ -54,16 +84,31 @@ public static class CliApp
 
         string? script = null;
         var flags = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var arg in args.Skip(1))
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        for (var i = 1; i < args.Length; i++)
         {
+            var arg = args[i];
             if (arg.StartsWith('-'))
             {
-                if (!command.Flags.Contains(arg))
+                if (command.Flags.Contains(arg))
+                {
+                    flags.Add(arg);
+                }
+                else if (command.ValueOptions.Contains(arg))
+                {
+                    if (i + 1 >= args.Length)
+                    {
+                        stderr.WriteLine($"stagecraft {command.Name}: option '{arg}' requires a value.");
+                        return ExitCodes.ScriptError;
+                    }
+                    options[arg] = args[++i];
+                }
+                else
                 {
                     stderr.WriteLine($"stagecraft {command.Name}: unknown option '{arg}'. Run 'stagecraft {command.Name} --help'.");
                     return ExitCodes.ScriptError;
                 }
-                flags.Add(arg);
             }
             else if (script is null)
             {
@@ -87,7 +132,7 @@ public static class CliApp
                 stderr.WriteLine($"stagecraft: file not found: {script}");
                 return ExitCodes.ScriptError;
             }
-            return command.Run(new CommandArgs(script, flags), stdout, stderr, files);
+            return command.Run(new CommandArgs(script, flags, options), stdout, stderr, files, runnerServices);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
