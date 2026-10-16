@@ -257,6 +257,23 @@ public sealed class RunOrchestrator(
             if (captureSource is not null)
             {
                 try { await captureSource.StopAsync(CancellationToken.None).ConfigureAwait(false); } catch { /* ignore on teardown */ }
+                foreach (var (code, message) in captureSource.CaptureWarnings)
+                {
+                    ctx.Emit(new WarningEvent
+                    {
+                        T = clock.Now,
+                        Code = code,
+                        Message = message,
+                    });
+                }
+                if (captureSource.DroppedFrames > 0)
+                {
+                    ctx.Emit(new CaptureDropEvent
+                    {
+                        T = clock.Now,
+                        Count = captureSource.DroppedFrames,
+                    });
+                }
             }
 
             // Close only targets that were launched by this run and have close on finish (spec 02 §5.1)
@@ -279,6 +296,7 @@ public sealed class RunOrchestrator(
         {
             Status = status,
             Clock = new ClockInfo("qpc", clock.Frequency, clock.T0Qpc),
+            Video = captureSource?.CompletedVideo,
             Capture = captureInfo,
             Targets = targetMetas,
             Duration = Math.Round(clock.Now, 4),

@@ -9,6 +9,12 @@ public interface ICaptureSource : IAsyncDisposable
 {
     PixelRect CaptureBounds { get; }
 
+    VideoInfo? CompletedVideo => null;
+
+    int DroppedFrames => 0;
+
+    IReadOnlyList<(string Code, string Message)> CaptureWarnings => [];
+
     Task<CapturedFrame> StartAndWaitFirstFrameAsync(CancellationToken ct = default);
 
     Task StopAsync(CancellationToken ct = default);
