@@ -176,11 +176,11 @@ deterministically without moving the real mouse or touching real windows during 
   - Can start/stop a background STA message-loop thread when `Start()` is called for a live run, and cleanly posts
     `WM_QUIT` on `Dispose()`.
 
-- [ ] **Step 1: Write failing tests in `Win32SafetyHookTests.cs`**
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `Win32SafetyHook`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add Win32 low-level safety hooks and panic hotkey monitor`
+- [x] **Step 1: Write failing tests in `Win32SafetyHookTests.cs`**
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `Win32SafetyHook`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add Win32 low-level safety hooks and panic hotkey monitor`
 
 ---
 
