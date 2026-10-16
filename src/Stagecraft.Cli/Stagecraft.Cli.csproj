@@ -12,6 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Stagecraft.Lang\Stagecraft.Lang.csproj" />
+    <ProjectReference Include="..\Stagecraft.Timeline\Stagecraft.Timeline.csproj" />
     <InternalsVisibleTo Include="Stagecraft.Cli.Tests" />
   </ItemGroup>
 </Project>
