@@ -168,11 +168,11 @@ surface capture & monitor crop, external `ffmpeg.exe` >= 6.0, xunit 2.9.3.
   - On `StopAsync`: stops background loop, flushes remaining CFR ticks up to `clock.Now`, completes `IVideoEncoder`,
     optionally writes `frames.bin`, and populates `CompletedVideo` (`VideoInfo`).
 
-- [ ] **Step 1: Write failing tests in `CaptureSessionTests.cs`**
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `IFrameCaptureBackend`, `Win32WindowCaptureBackend`, `PreflightSnapshot`, and `CaptureSession`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add window/monitor capture backend, PNG preflight snapshot and CaptureSession`
+- [x] **Step 1: Write failing tests in `CaptureSessionTests.cs`**
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `IFrameCaptureBackend`, `Win32WindowCaptureBackend`, `PreflightSnapshot`, and `CaptureSession`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add window/monitor capture backend, PNG preflight snapshot and CaptureSession`
 
 ---
 
