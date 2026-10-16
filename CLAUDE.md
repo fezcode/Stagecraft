@@ -23,9 +23,17 @@ zooms, keycast, captions, effects, animated hero slides). A desktop Studio (Aval
   and `PathSampler` with straight/arc/human curves, `InputStateTracker`, `InputQueue`, `SafetyMonitor`, executors for
   pointer/keyboard/window/sync, `DirectiveLogger` with 10 Hz `track.rect` sampling, `Scheduler`, `RunOrchestrator`, and
   deterministic fakes).
-- **Next:** write plan 1c (spec 02 §11 slices 5–7: Win32 `SendInput` driver, window control, FlaUI/UIA resolver + target
-  host, `dry-run` and `rehearse` CLI commands), then 1d (WGC capture + FFmpeg, `run`), 1e (TargetApp + RealScreen tests,
-  `pick`, `render --plain`, exit demo).
+- **Plan 1c is implemented** (merged to `main`, 316 tests passing): Win32 `SendInputDriver` with exact virtual-screen
+  pixel-midpoint normalization, `HighResTimer` waitable timer (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`),
+  `Win32WindowController` (DWM shadow-margin compensation, UIPI elevation check `STG2204`, foreground activation
+  `STG2203`, safe process-tree teardown that never kills attached processes), `ProcessShellRunner`, `Win32SafetyHook`
+  (`RegisterHotKey` `Ctrl+Alt+Pause`, `WH_MOUSE_LL`, `WH_KEYBOARD_LL` ignoring injected packets), `FlaUI.UIA3` backend
+  and `LiveTargetResolver`/`SelectorMatcher`/`LiveConditionProbe` (role/part overrides, `>` vs `>>` chains, `#n`
+  indexing, `STG2102` ambiguity errors, 50 ms retry loop, `STG2101` Levenshtein suggestions), `DryRunInspector`,
+  `Win32HighlightOverlay`, and the CLI commands `dry-run [--highlight] [--yes]` and
+  `rehearse [--speed <n>] [--from <checkpoint>] [--yes]`.
+- **Next:** write plan 1d (spec 02 §11 slices 7–8: WGC capture + FFmpeg pipe encoder, `stagecraft run`), then 1e
+  (`Stagecraft.TargetApp` + `RealScreen` tests, `stagecraft pick`, `stagecraft render --plain`, exit demo).
 
 ## Owner preferences learned (from the clockt project)
 
