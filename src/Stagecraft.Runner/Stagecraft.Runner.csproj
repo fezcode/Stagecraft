@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>Stagecraft.Runner</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Stagecraft.Lang\Stagecraft.Lang.csproj" />
+    <ProjectReference Include="..\Stagecraft.Timeline\Stagecraft.Timeline.csproj" />
+    <InternalsVisibleTo Include="Stagecraft.Runner.Tests" />
+  </ItemGroup>
+</Project>
