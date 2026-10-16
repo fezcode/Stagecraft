@@ -1,7 +1,7 @@
 # Phase 1b — timeline take/event model and runner core with fakes — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
-> superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Build `Stagecraft.Timeline` (take manifest, resolved log, streaming JSONL event log, timeline query helpers)
 and `Stagecraft.Runner` core (timing clock, path/easing math, input queue, safety monitor, scheduler and live/render
@@ -210,7 +210,7 @@ Stagecraft/
   21. `CaptureDropEvent` (`capture.drop`: `Count`)
   22. `TakeEndEvent` (`take.end`: `Status`)
 
-- [ ] **Step 1: Create projects, add to solution, write failing tests in `TakeManifestTests.cs`**
+- [x] **Step 1: Create projects, add to solution, write failing tests in `TakeManifestTests.cs`**
 
 ```csharp
 using Stagecraft.Timeline;
@@ -281,10 +281,10 @@ public class TakeManifestTests
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement geometry, manifest, folder naming, resolved records, and event records**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add Stagecraft.Timeline manifest, folder naming and event records`
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement geometry, manifest, folder naming, resolved records, and event records**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add Stagecraft.Timeline manifest, folder naming and event records`
 
 ---
 
@@ -316,7 +316,7 @@ public class TakeManifestTests
   - `IReadOnlyList<SceneSpan> Scenes()`: pairs `scene.begin` and `scene.end` (or `take.end`) into
     `SceneSpan(string Name, int Index, double Start, double End, bool Hidden)`.
 
-- [ ] **Step 1: Write failing tests in `EventLogSerializationTests.cs` and `TakeTimelineQueryTests.cs`**
+- [x] **Step 1: Write failing tests in `EventLogSerializationTests.cs` and `TakeTimelineQueryTests.cs`**
 
 ```csharp
 // EventLogSerializationTests.cs
@@ -509,10 +509,10 @@ public class TakeTimelineQueryTests
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `TimelineJsonContext`, `EventLogWriter`, `EventLogReader`, `TakeIo`, and `TakeTimeline`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add event log JSONL streaming, manifest I/O and timeline queries`
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `TimelineJsonContext`, `EventLogWriter`, `EventLogReader`, `TakeIo`, and `TakeTimeline`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add event log JSONL streaming, manifest I/O and timeline queries`
 
 ---
 
@@ -556,7 +556,7 @@ public class TakeTimelineQueryTests
     producing samples `(double OffsetSeconds, PixelPoint Point)` starting at `from` (`t=0`) and ending at the exact
     `to` (`t=durationSeconds`).
 
-- [ ] **Step 1: Create `Stagecraft.Runner` and `Stagecraft.Runner.Tests`, add to solution, write failing tests in `MotionTests.cs`**
+- [x] **Step 1: Create `Stagecraft.Runner` and `Stagecraft.Runner.Tests`, add to solution, write failing tests in `MotionTests.cs`**
 
 ```csharp
 using Stagecraft.Runner.Motion;
@@ -641,10 +641,10 @@ public class MotionTests
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement abstractions, `Easings`, and `PathSampler`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add Stagecraft.Runner abstractions, easing curves and path sampler`
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement abstractions, `Easings`, and `PathSampler`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add Stagecraft.Runner abstractions, easing curves and path sampler`
 
 ---
 
@@ -682,7 +682,7 @@ public class MotionTests
     `false` = abort).
   - `ReleaseAllInputs()` guaranteed cleanup.
 
-- [ ] **Step 1: Write failing tests in `SafetyAndQueueTests.cs`**
+- [x] **Step 1: Write failing tests in `SafetyAndQueueTests.cs`**
 
 ```csharp
 using Stagecraft.Runner.Abstractions;
@@ -793,10 +793,10 @@ public class SafetyAndQueueTests
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `FakeClock`, `FakeInputDriver`, `FakeServices`, `InputStateTracker`, `InputQueue`, and `SafetyMonitor`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add runner fakes, input state tracker, input queue and safety monitor`
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `FakeClock`, `FakeInputDriver`, `FakeServices`, `InputStateTracker`, `InputQueue`, and `SafetyMonitor`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add runner fakes, input state tracker, input queue and safety monitor`
 
 ---
 

@@ -1,0 +1,360 @@
+using System.Globalization;
+using Stagecraft.Lang.Binding;
+using Stagecraft.Lang.Diagnostics;
+using Stagecraft.Lang.Formatting;
+using Stagecraft.Lang.Planning;
+using Stagecraft.Lang.Registry;
+using Stagecraft.Lang.Syntax;
+using Stagecraft.Runner.Fakes;
+using Stagecraft.Timeline.Events;
+
+namespace Stagecraft.Runner.Execution;
+
+/// <summary>
+/// Walks a <see cref="Plan"/> on the take clock, executing scenes, sequences, <c>together</c> blocks,
+/// <c>repeat</c> blocks, <c>at</c> pins, and live/render statements (spec 02 §5.4).
+/// </summary>
+public sealed class Scheduler(RunnerExecutionContext context)
+{
+    int sceneIndex;
+    bool skippingUntilCheckpoint;
+    string? targetCheckpoint;
+
+    public async Task RunPlanAsync(Plan plan, CancellationToken ct, string? fromCheckpoint = null)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, context.Safety.CancellationToken);
+        var token = linked.Token;
+
+        sceneIndex = 0;
+        targetCheckpoint = fromCheckpoint;
+        skippingUntilCheckpoint = !string.IsNullOrEmpty(fromCheckpoint);
+
+        if (context.Script.Header.DefaultCursor is { } defaultCursor)
+        {
+            await DirectiveLogger.ExecuteAsync(defaultCursor, "s0", isAsync: true, context, token).ConfigureAwait(false);
+        }
+
+        await RunSequenceAsync(plan.Root.Children, token).ConfigureAwait(false);
+        await context.StopTrackersAsync().ConfigureAwait(false);
+    }
+
+    async Task RunSequenceAsync(IReadOnlyList<PlanNode> nodes, CancellationToken ct)
+    {
+        var asyncTasks = new List<Task>();
+        var fakeClock = context.Clock as FakeClock;
+
+        try
+        {
+            foreach (var node in nodes)
+            {
+                await context.Safety.WaitIfPausedAsync(ct).ConfigureAwait(false);
+
+                if (node.Async && node.Kind == PlanNodeKind.Action)
+                {
+                    await ApplyPinIfNeededAsync(node.Statement, node.Id, ct).ConfigureAwait(false);
+                    fakeClock?.RegisterConcurrentWorkers(1);
+                    var task = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await ExecuteActionNodeAsync(node, pinAlreadyApplied: true, ct).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            fakeClock?.CompleteConcurrentWorker();
+                        }
+                    }, ct);
+                    asyncTasks.Add(task);
+                }
+                else
+                {
+                    await ExecuteNodeAsync(node, ct).ConfigureAwait(false);
+                }
+            }
+
+            if (asyncTasks.Count > 0)
+            {
+                await Task.WhenAll(asyncTasks).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            if (asyncTasks.Count > 0)
+            {
+                try { await Task.WhenAll(asyncTasks).ConfigureAwait(false); } catch { /* surface primary exception */ }
+            }
+            throw;
+        }
+    }
+
+    async Task ExecuteNodeAsync(PlanNode node, CancellationToken ct)
+    {
+        await context.Safety.WaitIfPausedAsync(ct).ConfigureAwait(false);
+
+        switch (node.Kind)
+        {
+            case PlanNodeKind.Scene:
+                await ExecuteSceneAsync(node, ct).ConfigureAwait(false);
+                break;
+
+            case PlanNodeKind.Sequence:
+                await ApplyPinIfNeededAsync(node.Statement, node.Id, ct).ConfigureAwait(false);
+                await RunSequenceAsync(node.Children, ct).ConfigureAwait(false);
+                break;
+
+            case PlanNodeKind.Together:
+                await ExecuteTogetherAsync(node, ct).ConfigureAwait(false);
+                break;
+
+            case PlanNodeKind.Repeat:
+                await ApplyPinIfNeededAsync(node.Statement, node.Id, ct).ConfigureAwait(false);
+                for (var i = 0; i < Math.Max(1, node.Repeat); i++)
+                {
+                    await RunSequenceAsync(node.Children, ct).ConfigureAwait(false);
+                }
+                break;
+
+            case PlanNodeKind.Action:
+                await ExecuteActionNodeAsync(node, pinAlreadyApplied: false, ct).ConfigureAwait(false);
+                break;
+        }
+    }
+
+    async Task ExecuteSceneAsync(PlanNode node, CancellationToken ct)
+    {
+        var idx = sceneIndex++;
+        var nameLit = node.Statement?.Values.GetOrDefault<StringLiteral>("name");
+        var name = nameLit is not null ? context.Interpolate(nameLit) : $"Scene {idx + 1}";
+
+        await ApplyPinIfNeededAsync(node.Statement, node.Id, ct).ConfigureAwait(false);
+        context.CurrentSceneStart = context.Clock.Now;
+
+        context.Emit(new SceneBeginEvent
+        {
+            T = context.Clock.Now,
+            Step = node.Id,
+            Src = node.Statement is not null ? RunnerExecutionContext.FormatSrc(node.Statement) : null,
+            Name = name,
+            Index = idx,
+            Hidden = node.Hidden,
+        });
+
+        try
+        {
+            await RunSequenceAsync(node.Children, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            await context.StopTrackersAsync("scene").ConfigureAwait(false);
+            context.Emit(new SceneEndEvent
+            {
+                T = context.Clock.Now,
+                Step = node.Id,
+                Src = node.Statement is not null ? RunnerExecutionContext.FormatSrc(node.Statement) : null,
+                Name = name,
+                Index = idx,
+            });
+        }
+    }
+
+    async Task ExecuteTogetherAsync(PlanNode node, CancellationToken ct)
+    {
+        await ApplyPinIfNeededAsync(node.Statement, node.Id, ct).ConfigureAwait(false);
+        if (node.Children.Count == 0) return;
+        if (node.Children.Count == 1)
+        {
+            await ExecuteNodeAsync(node.Children[0], ct).ConfigureAwait(false);
+            return;
+        }
+
+        var fakeClock = context.Clock as FakeClock;
+        using var scope = fakeClock?.EnterConcurrentScope(node.Children.Count);
+
+        var tasks = node.Children.Select(child => Task.Run(async () =>
+        {
+            try
+            {
+                await ExecuteNodeAsync(child, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                fakeClock?.CompleteConcurrentWorker();
+            }
+        }, ct)).ToArray();
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
+    async Task ExecuteActionNodeAsync(PlanNode node, bool pinAlreadyApplied, CancellationToken ct)
+    {
+        if (node.Statement is not { } stmt) return;
+
+        if (skippingUntilCheckpoint)
+        {
+            if (stmt.Verb == "set") context.ApplySetStatement(stmt);
+            if (stmt.Verb == "checkpoint")
+            {
+                var cpName = context.Interpolate(stmt.Values.Get<StringLiteral>("name"));
+                if (cpName == targetCheckpoint)
+                {
+                    skippingUntilCheckpoint = false;
+                }
+            }
+            return;
+        }
+
+        var wasLate = false;
+        if (!pinAlreadyApplied)
+        {
+            wasLate = await ApplyPinIfNeededAsync(stmt, node.Id, ct).ConfigureAwait(false);
+        }
+
+        // Non-runtime structural declarations (marker, role, etc.) need no step events
+        if (stmt.Spec.Kind is StatementKind.Structure or StatementKind.Header or StatementKind.TargetSetting)
+        {
+            return;
+        }
+
+        var src = RunnerExecutionContext.FormatSrc(stmt);
+        context.Emit(new StepBeginEvent
+        {
+            T = context.Clock.Now,
+            Step = node.Id,
+            Src = src,
+            Verb = stmt.Verb,
+            Label = stmt.Label,
+        });
+
+        try
+        {
+            await DispatchStatementAsync(stmt, node.Id, node.Async, ct).ConfigureAwait(false);
+            context.Emit(new StepEndEvent
+            {
+                T = context.Clock.Now,
+                Step = node.Id,
+                Src = src,
+                Verb = stmt.Verb,
+                Label = stmt.Label,
+                Status = wasLate ? "late" : "ok",
+            });
+        }
+        catch (Exception)
+        {
+            context.Emit(new StepEndEvent
+            {
+                T = context.Clock.Now,
+                Step = node.Id,
+                Src = src,
+                Verb = stmt.Verb,
+                Label = stmt.Label,
+                Status = "failed",
+            });
+            throw;
+        }
+    }
+
+    async Task DispatchStatementAsync(BoundStatement stmt, string stepId, bool isAsync, CancellationToken ct)
+    {
+        switch (stmt.Spec.Kind)
+        {
+            case StatementKind.Control:
+                ExecuteControlStatement(stmt, stepId);
+                break;
+
+            case StatementKind.Render:
+                await DirectiveLogger.ExecuteAsync(stmt, stepId, isAsync, context, ct).ConfigureAwait(false);
+                break;
+
+            case StatementKind.Live:
+                if (stmt.Spec.UsesPointer)
+                {
+                    await PointerExecutor.ExecuteAsync(stmt, stepId, context, ct).ConfigureAwait(false);
+                }
+                else if (stmt.Verb is "keys" or "type" or "hold-key")
+                {
+                    await KeyboardExecutor.ExecuteAsync(stmt, stepId, context, ct).ConfigureAwait(false);
+                }
+                else if (stmt.Verb is "wait" or "wait until")
+                {
+                    await SyncExecutor.ExecuteAsync(stmt, stepId, context, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await WindowExecutor.ExecuteAsync(stmt, stepId, context, ct).ConfigureAwait(false);
+                }
+                break;
+        }
+    }
+
+    void ExecuteControlStatement(BoundStatement stmt, string stepId)
+    {
+        var src = RunnerExecutionContext.FormatSrc(stmt);
+        switch (stmt.Verb)
+        {
+            case "set":
+                context.ApplySetStatement(stmt);
+                break;
+
+            case "log":
+            {
+                var msg = context.Interpolate(stmt.Values.Get<StringLiteral>("message"));
+                context.LogLine(msg);
+                context.Emit(new LogEvent
+                {
+                    T = context.Clock.Now,
+                    Step = stepId,
+                    Src = src,
+                    Message = msg,
+                });
+                break;
+            }
+
+            case "checkpoint":
+            {
+                var name = context.Interpolate(stmt.Values.Get<StringLiteral>("name"));
+                context.LogLine($"checkpoint: {name}");
+                break;
+            }
+
+            case "fail":
+            {
+                var msg = context.Interpolate(stmt.Values.Get<StringLiteral>("message"));
+                throw new RunnerException("STG2200", msg, stmt.Span);
+            }
+        }
+    }
+
+    async Task<bool> ApplyPinIfNeededAsync(BoundStatement? stmt, string stepId, CancellationToken ct)
+    {
+        if (stmt?.Pin is not { } pin) return false;
+        // `at` pin times are NOT scaled by speed (spec 01 §4)
+        var targetTime = pin.FromTakeStart ? pin.Seconds : context.CurrentSceneStart + pin.Seconds;
+        var now = context.Clock.Now;
+
+        if (now < targetTime - 1e-6)
+        {
+            await context.Clock.WaitUntilAsync(targetTime, ct).ConfigureAwait(false);
+            return false;
+        }
+
+        if (now > targetTime + 1e-3)
+        {
+            var lateness = now - targetTime;
+            var pinSyntax = stmt.Syntax.Pin is not null ? TermPrinter.Print(stmt.Syntax.Pin.Time) : $"{pin.Seconds:0.00}s";
+            var msg = $"`at {(pin.FromTakeStart ? "take " : "")}{pinSyntax}` started {lateness.ToString("0.00", CultureInfo.InvariantCulture)}s late (at {now.ToString("0.00", CultureInfo.InvariantCulture)}s)";
+            context.LogLine("warning STG0301: " + msg);
+            context.Emit(new WarningEvent
+            {
+                T = now,
+                Step = stepId,
+                Src = RunnerExecutionContext.FormatSrc(stmt),
+                Code = DiagnosticCodes.LatePin,
+                Message = msg,
+            });
+            return true;
+        }
+
+        return false;
+    }
+}
