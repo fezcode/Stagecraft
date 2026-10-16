@@ -149,11 +149,11 @@ deterministically without moving the real mouse or touching real windows during 
   - Runs `run "..."` commands via `cmd.exe /d /s /c` (default) or `powershell.exe` / `pwsh`, capturing stdout and stderr
     and enforcing `timeoutSeconds`.
 
-- [ ] **Step 1: Write failing tests in `Win32WindowControllerTests.cs`**
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `NativeWindowMethods`, `Win32WindowController`, and `ProcessShellRunner`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add Win32 window controller, target host, UIPI check and shell runner`
+- [x] **Step 1: Write failing tests in `Win32WindowControllerTests.cs`**
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `NativeWindowMethods`, `Win32WindowController`, and `ProcessShellRunner`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add Win32 window controller, target host, UIPI check and shell runner`
 
 ---
 
