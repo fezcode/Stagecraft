@@ -128,11 +128,11 @@ surface capture & monitor crop, external `ffmpeg.exe` >= 6.0, xunit 2.9.3.
   - `Task WriteFrameAsync(ReadOnlyMemory<byte> bgraBytes, CancellationToken ct = default)`
   - `Task CompleteAsync(CancellationToken ct = default)`
 
-- [ ] **Step 1: Write failing tests in `FfmpegEncoderTests.cs`**
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `FfmpegLocator`, `FfmpegEncoderSelector`, `IVideoEncoder`, and `FfmpegVideoEncoder`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add FFmpeg discovery, capability probe and rawvideo pipe encoder`
+- [x] **Step 1: Write failing tests in `FfmpegEncoderTests.cs`**
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `FfmpegLocator`, `FfmpegEncoderSelector`, `IVideoEncoder`, and `FfmpegVideoEncoder`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add FFmpeg discovery, capability probe and rawvideo pipe encoder`
 
 ---
 
