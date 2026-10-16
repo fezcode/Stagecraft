@@ -17,9 +17,15 @@ zooms, keycast, captions, effects, animated hero slides). A desktop Studio (Aval
   `build.ps1`, `installer.ps1`, `forge.toml`), the complete `Stagecraft.Lang` (lexer, parser, formatter, registry-driven
   binder, checker, planner), the CLI commands `check`, `fmt`, `plan`, the generated `docs/language-reference.md` and the
   TextMate grammar. The clockt example checks clean.
-- **Next:** write plan 1b (spec 02 §11 slices 3–4: `Stagecraft.Timeline` take/event model and the runner core with
-  fakes), then 1c (input driver, window control, UIA resolver, `dry-run`, `rehearse`), 1d (WGC capture + FFmpeg,
-  `run`), 1e (TargetApp + RealScreen tests, `pick`, `render --plain`, exit demo).
+- **Plan 1b is implemented** (merged to `main`, 285 tests passing): `Stagecraft.Timeline` (`take.json` manifest, all 22
+  `events.jsonl` event types, streaming JSONL reader/writer, `TakeFolderNaming`, `TakeTimeline` queries `CursorAt`,
+  `ActiveDirectives`, `Scenes`) and `Stagecraft.Runner` core (driver/resolver/window/capture/clock interfaces, `Easings`
+  and `PathSampler` with straight/arc/human curves, `InputStateTracker`, `InputQueue`, `SafetyMonitor`, executors for
+  pointer/keyboard/window/sync, `DirectiveLogger` with 10 Hz `track.rect` sampling, `Scheduler`, `RunOrchestrator`, and
+  deterministic fakes).
+- **Next:** write plan 1c (spec 02 §11 slices 5–7: Win32 `SendInput` driver, window control, FlaUI/UIA resolver + target
+  host, `dry-run` and `rehearse` CLI commands), then 1d (WGC capture + FFmpeg, `run`), 1e (TargetApp + RealScreen tests,
+  `pick`, `render --plain`, exit demo).
 
 ## Owner preferences learned (from the clockt project)
 

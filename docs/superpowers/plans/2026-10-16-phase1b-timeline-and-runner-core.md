@@ -843,7 +843,7 @@ public class SafetyAndQueueTests
     (default 10 s, unscaled by speed). Emits `wait` event (`kind = "until"`, `condition`, `actual`). On timeout, throws
     `RunnerException("STG2102", ...)`.
 
-- [ ] **Step 1: Write failing tests in `ExecutorTests.cs`**
+- [x] **Step 1: Write failing tests in `ExecutorTests.cs`**
 
 ```csharp
 using Stagecraft.Lang.Checking;
@@ -979,10 +979,10 @@ public class ExecutorTests
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `ExecutionContext`, `PointerExecutor`, `KeyboardExecutor`, `WindowExecutor`, and `SyncExecutor`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add pointer, keyboard, window and sync executors`
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `ExecutionContext`, `PointerExecutor`, `KeyboardExecutor`, `WindowExecutor`, and `SyncExecutor`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add pointer, keyboard, window and sync executors`
 
 ---
 
@@ -1003,7 +1003,7 @@ public class ExecutorTests
     background tracker on the take clock at 10 Hz (100 ms interval) for their lifetime (`duration`, `until`, `scene`,
     or `take`), emitting `TrackRectEvent(Id: stepId, Rect: captureRect)` on each tick.
 
-- [ ] **Step 1: Write failing tests in `DirectiveLoggerTests.cs`**
+- [x] **Step 1: Write failing tests in `DirectiveLoggerTests.cs`**
 
 ```csharp
 using Stagecraft.Lang.Checking;
@@ -1087,10 +1087,10 @@ public class DirectiveLoggerTests
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `DirectiveLogger` and background tracker lifetime management in `RunnerExecutionContext`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add directive logger with target resolution and 10Hz rect tracking`
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `DirectiveLogger` and background tracker lifetime management in `RunnerExecutionContext`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add directive logger with target resolution and 10Hz rect tracking`
 
 ---
 
@@ -1124,7 +1124,7 @@ public class DirectiveLoggerTests
   - In `finally`: calls `SafetyMonitor.ReleaseAllInputs()`, stops trackers, writes `resolved.json`, `run.log`, and
     final `take.json` with `status: complete | failed | aborted`.
 
-- [ ] **Step 1: Write failing tests in `SchedulerAndOrchestratorTests.cs`**
+- [x] **Step 1: Write failing tests in `SchedulerAndOrchestratorTests.cs`**
 
 ```csharp
 using Stagecraft.Lang.Checking;
@@ -1322,7 +1322,7 @@ public class SchedulerAndOrchestratorTests
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `Scheduler` and `RunOrchestrator`**
-- [ ] **Step 4: Run tests to verify they pass; run `./build.ps1` to verify release build and packaging**
-- [ ] **Step 5: Commit** — `Add runner scheduler and orchestrator with pins, speed and safety cleanup`, then update `CLAUDE.md` ("Where the project stands") and commit `Update project status after plan 1b`.
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `Scheduler` and `RunOrchestrator`**
+- [x] **Step 4: Run tests to verify they pass; run `./build.ps1` to verify release build and packaging**
+- [x] **Step 5: Commit** — `Add runner scheduler and orchestrator with pins, speed and safety cleanup`, then update `CLAUDE.md` ("Where the project stands") and commit `Update project status after plan 1b`.
