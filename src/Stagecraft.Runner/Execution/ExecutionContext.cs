@@ -159,9 +159,13 @@ public sealed class RunnerExecutionContext : IDisposable
                          ?? Script.Capture?.TargetName
                          ?? Script.Targets.FirstOrDefault()?.Name;
         var winState = targetName is not null ? WindowController.GetWindowState(targetName) : null;
+        var targetDecl = targetName is not null
+            ? Script.Targets.FirstOrDefault(t => string.Equals(t.Name, targetName, StringComparison.Ordinal))
+            : Script.Targets.FirstOrDefault();
         var bounds = winState?.Bounds ?? CaptureBounds;
         var dpi = winState?.Dpi ?? 96;
         var timeout = stmt.Values.Has("timeout") ? stmt.Values.Get<double>("timeout") : TargetTimeoutSeconds;
+        var hwnd = ParseHwnd(winState?.Hwnd);
 
         return new ResolveContext(
             stepId,
@@ -171,7 +175,16 @@ public sealed class RunnerExecutionContext : IDisposable
             dpi,
             Input.GetCursorPosition(),
             Script.Markers,
-            ResolveRuntimeVariable);
+            ResolveRuntimeVariable,
+            hwnd,
+            targetDecl);
+    }
+
+    public static nint ParseHwnd(string? hwndText)
+    {
+        if (string.IsNullOrWhiteSpace(hwndText)) return 0;
+        var s = hwndText.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? hwndText[2..] : hwndText;
+        return long.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var val) ? (nint)val : 0;
     }
 
     public async Task<ResolvedTarget> ResolveAndRecordTargetAsync(TargetExpr expr, BoundStatement stmt, string stepId, CancellationToken ct)

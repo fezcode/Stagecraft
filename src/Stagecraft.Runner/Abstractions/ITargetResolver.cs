@@ -19,7 +19,9 @@ public sealed record ResolveContext(
     int WindowDpi,
     PixelPoint CurrentCursor,
     IReadOnlyDictionary<string, MarkerDecl> Markers,
-    Func<string, string?> Interpolate);
+    Func<string, string?> Interpolate,
+    nint WindowHwnd = 0,
+    TargetDecl? TargetDeclaration = null);
 
 /// <summary>Resolves <see cref="TargetExpr"/> and <see cref="RectExpr"/> to screen coordinates (spec 02 §5.2).</summary>
 public interface ITargetResolver

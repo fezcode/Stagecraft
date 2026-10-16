@@ -138,9 +138,12 @@ public class SendInputDriverTests
     [Fact]
     public async Task HighResTimer_waits_with_millisecond_precision()
     {
-        var sw = Stopwatch.StartNew();
-        await HighResTimer.DelayAsync(0.004, CancellationToken.None);
-        sw.Stop();
-        Assert.InRange(sw.Elapsed.TotalMilliseconds, 2.5, 40.0);
+        var startQpc = Stopwatch.GetTimestamp();
+        var targetQpc = startQpc + (long)(0.004 * Stopwatch.Frequency);
+        HighResTimer.WaitUntilQpc(targetQpc, CancellationToken.None);
+        var elapsedMs = (double)(Stopwatch.GetTimestamp() - startQpc) * 1000.0 / Stopwatch.Frequency;
+        Assert.InRange(elapsedMs, 3.5, 25.0);
+
+        await HighResTimer.DelayAsync(0.002, CancellationToken.None);
     }
 }

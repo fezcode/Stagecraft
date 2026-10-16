@@ -220,11 +220,11 @@ deterministically without moving the real mouse or touching real windows during 
   - Evaluates `ElementCondition` (`visible`, `hidden`, `enabled`, `focused`), `TextCondition` (`contains` exact or regex),
     `WindowCondition`, `FileExistsCondition`, `IdleCondition`, `NotCondition`, `AndCondition`, `OrCondition`.
 
-- [ ] **Step 1: Write failing tests in `TargetResolutionTests.cs`**
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Add `FlaUI.UIA3` package and implement `IUiaBackend`, `FlaUiaBackend`, `SelectorMatcher`, `LiveTargetResolver`, and `LiveConditionProbe`**
-- [ ] **Step 4: Run tests to verify they pass**
-- [ ] **Step 5: Commit** — `Add UIA target resolver, role/part overrides, suggestions and condition probe`
+- [x] **Step 1: Write failing tests in `TargetResolutionTests.cs`**
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Add `FlaUI.UIA3` package and implement `IUiaBackend`, `FlaUiaBackend`, `SelectorMatcher`, `LiveTargetResolver`, and `LiveConditionProbe`**
+- [x] **Step 4: Run tests to verify they pass**
+- [x] **Step 5: Commit** — `Add UIA target resolver, role/part overrides, suggestions and condition probe`
 
 ---
 
