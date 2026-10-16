@@ -12,7 +12,7 @@ public sealed class FakeClock : ITakeClock
     readonly List<Waiter> waiters = [];
     double now;
     long t0Qpc = 1_000_000_000;
-    int activeConcurrentWorkers;
+    int activeConcurrentWorkers = 1;
 
     public long Frequency => 10_000_000;
 
@@ -53,7 +53,8 @@ public sealed class FakeClock : ITakeClock
         if (workers <= 1) return NoopDisposable.Instance;
         lock (sync)
         {
-            activeConcurrentWorkers += workers;
+            // The parent caller suspends while children run: replace 1 parent with N children (+ (workers - 1))
+            activeConcurrentWorkers += workers - 1;
         }
         return new ScopeHandle(this);
     }
@@ -180,7 +181,7 @@ public sealed class FakeClock : ITakeClock
             List<Waiter> ready;
             lock (clock.sync)
             {
-                clock.activeConcurrentWorkers = 0;
+                if (clock.activeConcurrentWorkers < 1) clock.activeConcurrentWorkers = 1;
                 ready = clock.PumpLocked();
             }
             foreach (var w in ready) w.Completion.TrySetResult();
