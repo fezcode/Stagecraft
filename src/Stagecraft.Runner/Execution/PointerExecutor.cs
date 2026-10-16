@@ -1,0 +1,261 @@
+using Stagecraft.Lang.Binding;
+using Stagecraft.Lang.Semantics;
+using Stagecraft.Runner.Abstractions;
+using Stagecraft.Runner.Motion;
+using Stagecraft.Timeline;
+using Stagecraft.Timeline.Events;
+
+namespace Stagecraft.Runner.Execution;
+
+/// <summary>
+/// Executes live pointer actions (<c>move</c>, <c>click</c>, <c>double-click</c>, <c>right-click</c>,
+/// <c>middle-click</c>, <c>press</c>, <c>release</c>, <c>drag</c>, <c>hover</c>, <c>scroll</c>) (spec 01 §7.1, spec 02 §5.3).
+/// </summary>
+public static class PointerExecutor
+{
+    public static Task ExecuteAsync(BoundStatement stmt, string stepId, RunnerExecutionContext ctx, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(stmt);
+        ArgumentNullException.ThrowIfNull(ctx);
+        return ctx.InputQueue.RunPointerAsync(innerCt => ExecuteCoreAsync(stmt, stepId, ctx, innerCt), ct);
+    }
+
+    static async Task ExecuteCoreAsync(BoundStatement stmt, string stepId, RunnerExecutionContext ctx, CancellationToken ct)
+    {
+        var v = stmt.Values;
+        var src = RunnerExecutionContext.FormatSrc(stmt);
+        var ease = v.GetOrDefault<string>("ease") ?? "ease-in-out";
+        var path = v.GetOrDefault<string>("path") ?? "arc";
+
+        switch (stmt.Verb)
+        {
+            case "move":
+            {
+                var target = v.Get<TargetExpr>("to");
+                var resolved = await ctx.ResolveAndRecordTargetAsync(target, stmt, stepId, ct).ConfigureAwait(false);
+                var dur = v.Has("duration") ? v.Get<double>("duration") : (double?)null;
+                await GlideAsync(resolved.ScreenPoint, dur, path, ease, stepId, src, ctx, ct).ConfigureAwait(false);
+                break;
+            }
+
+            case "click":
+            case "double-click":
+            case "right-click":
+            case "middle-click":
+            {
+                if (v.Has("target"))
+                {
+                    var target = v.Get<TargetExpr>("target");
+                    var resolved = await ctx.ResolveAndRecordTargetAsync(target, stmt, stepId, ct).ConfigureAwait(false);
+                    var moveDur = v.Has("duration") ? v.Get<double>("duration") : (double?)null;
+                    await GlideAsync(resolved.ScreenPoint, moveDur, path, ease, stepId, src, ctx, ct).ConfigureAwait(false);
+                }
+
+                var btn = stmt.Verb switch
+                {
+                    "right-click" => MouseButton.Right,
+                    "middle-click" => MouseButton.Middle,
+                    _ => VirtualKeyMap.ParseButton(v.GetOrDefault<string>("button")),
+                };
+                var hold = ctx.ScaleDuration(v.Has("hold") ? v.Get<double>("hold") : 0.02);
+
+                await ClickOnceAsync(btn, hold, stepId, src, ctx, ct).ConfigureAwait(false);
+                if (stmt.Verb == "double-click")
+                {
+                    var gap = ctx.Input.DoubleClickIntervalSeconds * 0.5;
+                    await ctx.Clock.DelayAsync(gap, ct).ConfigureAwait(false);
+                    await ClickOnceAsync(btn, hold, stepId, src, ctx, ct).ConfigureAwait(false);
+                }
+                break;
+            }
+
+            case "press":
+            {
+                if (v.Has("target"))
+                {
+                    var target = v.Get<TargetExpr>("target");
+                    var resolved = await ctx.ResolveAndRecordTargetAsync(target, stmt, stepId, ct).ConfigureAwait(false);
+                    await GlideAsync(resolved.ScreenPoint, null, path, ease, stepId, src, ctx, ct).ConfigureAwait(false);
+                }
+                var btn = VirtualKeyMap.ParseButton(v.GetOrDefault<string>("button"));
+                PressButton(btn, stepId, src, ctx);
+                await ctx.Clock.DelayAsync(ctx.ScaleDuration(0.02), ct).ConfigureAwait(false);
+                break;
+            }
+
+            case "release":
+            {
+                var btn = VirtualKeyMap.ParseButton(v.GetOrDefault<string>("button"));
+                ReleaseButton(btn, stepId, src, ctx);
+                await ctx.Clock.DelayAsync(ctx.ScaleDuration(0.02), ct).ConfigureAwait(false);
+                break;
+            }
+
+            case "drag":
+            {
+                if (v.Has("from"))
+                {
+                    var fromTarget = v.Get<TargetExpr>("from");
+                    var fromResolved = await ctx.ResolveAndRecordTargetAsync(fromTarget, stmt, stepId, ct).ConfigureAwait(false);
+                    await GlideAsync(fromResolved.ScreenPoint, null, path, ease, stepId, src, ctx, ct).ConfigureAwait(false);
+                }
+
+                var toTarget = v.Get<TargetExpr>("to");
+                var toResolved = await ctx.ResolveAndRecordTargetAsync(toTarget, stmt, stepId, ct).ConfigureAwait(false);
+
+                var pauseBefore = ctx.ScaleDuration(v.Has("pause-before") ? v.Get<double>("pause-before") : 0.15);
+                var pauseAfter = ctx.ScaleDuration(v.Has("pause-after") ? v.Get<double>("pause-after") : 0.15);
+                var hold = ctx.ScaleDuration(v.Has("hold") ? v.Get<double>("hold") : 0.0);
+                var moveDur = v.Has("duration") ? v.Get<double>("duration") : (double?)null;
+
+                PressButton(MouseButton.Left, stepId, src, ctx);
+                if (pauseBefore > 0) await ctx.Clock.DelayAsync(pauseBefore, ct).ConfigureAwait(false);
+
+                await GlideAsync(toResolved.ScreenPoint, moveDur, path, ease, stepId, src, ctx, ct).ConfigureAwait(false);
+
+                if (pauseAfter + hold > 0) await ctx.Clock.DelayAsync(pauseAfter + hold, ct).ConfigureAwait(false);
+                ReleaseButton(MouseButton.Left, stepId, src, ctx);
+                break;
+            }
+
+            case "hover":
+            {
+                var target = v.Get<TargetExpr>("target");
+                var resolved = await ctx.ResolveAndRecordTargetAsync(target, stmt, stepId, ct).ConfigureAwait(false);
+                await GlideAsync(resolved.ScreenPoint, null, path, ease, stepId, src, ctx, ct).ConfigureAwait(false);
+                var dwell = ctx.ScaleDuration(v.Has("duration") ? v.Get<double>("duration") : 0.6);
+                if (dwell > 0) await ctx.Clock.DelayAsync(dwell, ct).ConfigureAwait(false);
+                break;
+            }
+
+            case "scroll":
+            {
+                if (v.Has("target"))
+                {
+                    var target = v.Get<TargetExpr>("target");
+                    var resolved = await ctx.ResolveAndRecordTargetAsync(target, stmt, stepId, ct).ConfigureAwait(false);
+                    await GlideAsync(resolved.ScreenPoint, null, path, ease, stepId, src, ctx, ct).ConfigureAwait(false);
+                }
+
+                var dir = v.GetOrDefault<string>("direction") ?? "down";
+                var amount = v.Get<Coord>("amount");
+                var delta = amount.Unit == CoordUnit.Px ? (int)Math.Round(amount.Value) : (int)Math.Round(amount.Value * 120);
+                var dx = dir switch { "right" => delta, "left" => -delta, _ => 0 };
+                var dy = dir switch { "up" => delta, "down" => -delta, _ => 0 };
+
+                var pos = ctx.Input.GetCursorPosition();
+                var cap = ctx.ToCapturePoint(pos);
+                ctx.Input.MouseWheel(dx, dy, pos);
+                ctx.Emit(new PointerWheelEvent
+                {
+                    T = ctx.Clock.Now,
+                    Step = stepId,
+                    Src = src,
+                    Dx = dx,
+                    Dy = dy,
+                    X = cap.X,
+                    Y = cap.Y,
+                    Sx = pos.X,
+                    Sy = pos.Y,
+                });
+
+                var dur = ctx.ScaleDuration(v.Has("duration") ? v.Get<double>("duration") : 0.3);
+                if (dur > 0) await ctx.Clock.DelayAsync(dur, ct).ConfigureAwait(false);
+                break;
+            }
+        }
+    }
+
+    static async Task GlideAsync(
+        PixelPoint toScreen,
+        double? authoredDuration,
+        string pathKind,
+        string easingName,
+        string stepId,
+        string src,
+        RunnerExecutionContext ctx,
+        CancellationToken ct)
+    {
+        var fromScreen = ctx.Input.GetCursorPosition();
+        var rawDur = authoredDuration ?? PathSampler.AutoDuration(fromScreen, toScreen);
+        var duration = ctx.ScaleDuration(rawDur);
+        var stepIdx = ctx.NextStepIndex();
+
+        var samples = PathSampler.Sample(
+            fromScreen,
+            toScreen,
+            duration,
+            ctx.SampleRateHz,
+            pathKind,
+            easingName,
+            ctx.Seed,
+            stepIdx,
+            ctx.CaptureBounds);
+
+        var startTime = ctx.Clock.Now;
+        for (var i = 0; i < samples.Count; i++)
+        {
+            await ctx.Safety.WaitIfPausedAsync(ct).ConfigureAwait(false);
+            var sample = samples[i];
+            if (i > 0)
+            {
+                await ctx.Clock.WaitUntilAsync(startTime + sample.OffsetSeconds, ct).ConfigureAwait(false);
+            }
+            ctx.Input.MoveCursor(sample.Point);
+            var cap = ctx.ToCapturePoint(sample.Point);
+            ctx.Emit(new PointerMoveEvent
+            {
+                T = ctx.Clock.Now,
+                Step = stepId,
+                Src = src,
+                X = cap.X,
+                Y = cap.Y,
+                Sx = sample.Point.X,
+                Sy = sample.Point.Y,
+            });
+        }
+    }
+
+    static async Task ClickOnceAsync(MouseButton btn, double holdSeconds, string stepId, string src, RunnerExecutionContext ctx, CancellationToken ct)
+    {
+        PressButton(btn, stepId, src, ctx);
+        if (holdSeconds > 0) await ctx.Clock.DelayAsync(holdSeconds, ct).ConfigureAwait(false);
+        ReleaseButton(btn, stepId, src, ctx);
+    }
+
+    static void PressButton(MouseButton btn, string stepId, string src, RunnerExecutionContext ctx)
+    {
+        var pos = ctx.Input.GetCursorPosition();
+        var cap = ctx.ToCapturePoint(pos);
+        ctx.Input.MouseButton(btn, down: true, pos);
+        ctx.Emit(new PointerDownEvent
+        {
+            T = ctx.Clock.Now,
+            Step = stepId,
+            Src = src,
+            Button = VirtualKeyMap.ButtonName(btn),
+            X = cap.X,
+            Y = cap.Y,
+            Sx = pos.X,
+            Sy = pos.Y,
+        });
+    }
+
+    static void ReleaseButton(MouseButton btn, string stepId, string src, RunnerExecutionContext ctx)
+    {
+        var pos = ctx.Input.GetCursorPosition();
+        var cap = ctx.ToCapturePoint(pos);
+        ctx.Input.MouseButton(btn, down: false, pos);
+        ctx.Emit(new PointerUpEvent
+        {
+            T = ctx.Clock.Now,
+            Step = stepId,
+            Src = src,
+            Button = VirtualKeyMap.ButtonName(btn),
+            X = cap.X,
+            Y = cap.Y,
+            Sx = pos.X,
+            Sy = pos.Y,
+        });
+    }
+}
