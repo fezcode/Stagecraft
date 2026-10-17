@@ -5,19 +5,26 @@
     <RootNamespace>Stagecraft.Studio</RootNamespace>
     <AssemblyName>Stagecraft.Studio</AssemblyName>
     <ApplicationIcon>..\..\assets\icon\stagecraft.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <NoWarn>$(NoWarn);NU1701</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Avalonia" />
-    <PackageReference Include="Avalonia.Skia" />
-    <PackageReference Include="Avalonia.Themes.Fluent" />
-    <PackageReference Include="Avalonia.Win32" />
+    <PackageReference Include="Avalonia" VersionOverride="12.1.2" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" VersionOverride="12.1.2" />
+    <PackageReference Include="Avalonia.AvaloniaEdit" />
+    <PackageReference Include="AvaloniaEdit.TextMate" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Stagecraft.Lang\Stagecraft.Lang.csproj" />
     <ProjectReference Include="..\Stagecraft.Timeline\Stagecraft.Timeline.csproj" />
-    <ProjectReference Include="..\Stagecraft.Runner\Stagecraft.Runner.csproj" />
-    <ProjectReference Include="..\Stagecraft.Capture\Stagecraft.Capture.csproj" />
     <ProjectReference Include="..\Stagecraft.Render\Stagecraft.Render.csproj" />
     <ProjectReference Include="..\Stagecraft.Slides\Stagecraft.Slides.csproj" />
     <InternalsVisibleTo Include="Stagecraft.Studio.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+    <!-- The .stage grammar for the editor, from the repository's syntaxes folder. -->
+    <AvaloniaResource Include="..\..\syntaxes\stage.tmLanguage.json" Link="Assets\Grammar\stage.tmLanguage.json" />
   </ItemGroup>
 </Project>

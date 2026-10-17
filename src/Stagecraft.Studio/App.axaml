@@ -1,0 +1,152 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Stagecraft.Studio.App" RequestedThemeVariant="Dark">
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes><ColorPaletteResources x:Key="Dark" Accent="#C6B8FF"/></FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml"/>
+
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Window}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Stagecraft.TextBright}"/>
+      <Setter Property="FontFamily" Value="avares://Stagecraft.Studio/Assets/Fonts#DM Sans"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+
+    <!-- Buttons -->
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="7"/><Setter Property="Padding" Value="13,7"/>
+      <Setter Property="MinHeight" Value="32"/><Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Raised}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Stagecraft.TextButton}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.LineButton}"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontSize" Value="12"/><Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.ButtonHover}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.LineButtonHover}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Stagecraft.TextBright}"/>
+    </Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Pressed}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Stagecraft.Accent}"/>
+    </Style>
+    <Style Selector="Button:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.Accent}"/>
+    </Style>
+    <Style Selector="Button:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Accent}"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.AccentOn}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.Accent}"/><Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.AccentHover}"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.AccentOn}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.AccentHover}"/>
+    </Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.AccentPressed}"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.AccentOn}"/>
+    </Style>
+
+    <!-- Record is the one red control: it starts a real recording of the screen. -->
+    <Style Selector="Button.record">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Tally}"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.TallyOn}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.Tally}"/><Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.record:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.TallyHover}"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.TallyOn}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.TallyHover}"/>
+    </Style>
+
+    <Style Selector="Button.ghost">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource Stagecraft.Muted}"/>
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Hover}"/><Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+
+    <Style Selector="Button.nav">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="Height" Value="38"/><Setter Property="Padding" Value="12,0"/>
+      <Setter Property="Foreground" Value="{DynamicResource Stagecraft.Muted}"/><Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style Selector="Button.nav.active">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Active}"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.Accent}"/>
+    </Style>
+    <Style Selector="Button.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Hover}"/>
+    </Style>
+    <Style Selector="Button.nav.active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.ActiveHover}"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.Accent}"/>
+    </Style>
+
+    <Style Selector="Button.nav:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="Button.row">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="10,6"/><Setter Property="MinHeight" Value="0"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.Text}"/>
+    </Style>
+    <Style Selector="Button.row:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Hover}"/><Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="Button.row.active"><Setter Property="Background" Value="{DynamicResource Stagecraft.Active}"/></Style>
+
+    <Style Selector="Button.tab">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="11,6"/>
+      <Setter Property="MinHeight" Value="0"/><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.Muted}"/>
+    </Style>
+    <Style Selector="Button.tab.active">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Active}"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.Accent}"/>
+    </Style>
+
+    <!-- Caption buttons of the custom frame -->
+    <Style Selector="Button.chrome">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="0"/>
+      <Setter Property="Width" Value="46"/><Setter Property="Height" Value="38"/><Setter Property="MinHeight" Value="0"/><Setter Property="Padding" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource Stagecraft.Faint}"/>
+    </Style>
+    <Style Selector="Button.chrome:pointerover"><Setter Property="Foreground" Value="{DynamicResource Stagecraft.TextBright}"/></Style>
+    <Style Selector="Button.chrome:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.ChromeHover}"/><Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="Button.chrome:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.ChromePressed}"/>
+    </Style>
+    <Style Selector="Button.chrome.close:pointerover"><Setter Property="Foreground" Value="#FFFFFF"/></Style>
+    <Style Selector="Button.chrome.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.CloseHover}"/>
+    </Style>
+    <Style Selector="Button.chrome.close:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.ClosePressed}"/>
+    </Style>
+
+    <!-- Inputs -->
+    <Style Selector="TextBox">
+      <Setter Property="CornerRadius" Value="7"/><Setter Property="Background" Value="{DynamicResource Stagecraft.Field}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.Line}"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="11,8"/>
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="CornerRadius" Value="7"/><Setter Property="FontSize" Value="12"/>
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Field}"/><Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.Line}"/>
+    </Style>
+    <Style Selector="CheckBox:checked /template/ Border#NormalRectangle">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Accent}"/><Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.Accent}"/>
+    </Style>
+    <Style Selector="CheckBox:checked /template/ Path#CheckGlyph"><Setter Property="Fill" Value="{DynamicResource Stagecraft.AccentOn}"/></Style>
+    <Style Selector="ProgressBar">
+      <Setter Property="Foreground" Value="{DynamicResource Stagecraft.Accent}"/><Setter Property="Background" Value="{DynamicResource Stagecraft.Line}"/>
+      <Setter Property="Height" Value="4"/><Setter Property="MinHeight" Value="4"/><Setter Property="CornerRadius" Value="2"/>
+    </Style>
+    <Style Selector="Slider"><Setter Property="Foreground" Value="{DynamicResource Stagecraft.Accent}"/></Style>
+    <Style Selector="ScrollBar"><Setter Property="Width" Value="8"/></Style>
+    <Style Selector="ToolTip">
+      <Setter Property="Background" Value="{DynamicResource Stagecraft.Raised}"/><Setter Property="Foreground" Value="{DynamicResource Stagecraft.Text}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Stagecraft.LineStrong}"/><Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style Selector="GridSplitter"><Setter Property="Background" Value="Transparent"/></Style>
+  </Application.Styles>
+</Application>
