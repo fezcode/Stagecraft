@@ -3,10 +3,19 @@
     <RootNamespace>Stagecraft.Slides</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="QRCoder" />
     <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.HarfBuzz" />
+    <PackageReference Include="SkiaSharp.Skottie" />
+    <PackageReference Include="Svg.Skia" />
     <ProjectReference Include="..\Stagecraft.Lang\Stagecraft.Lang.csproj" />
     <ProjectReference Include="..\Stagecraft.Timeline\Stagecraft.Timeline.csproj" />
     <ProjectReference Include="..\Stagecraft.Render\Stagecraft.Render.csproj" />
     <InternalsVisibleTo Include="Stagecraft.Slides.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Bundled icon sets (Lucide: ISC, Phosphor regular: MIT): every project that references Slides gets them next to its executable. -->
+    <None Include="..\..\assets\icons\lucide\*.*" Link="assets\icons\lucide\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\assets\icons\phosphor\*.*" Link="assets\icons\phosphor\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
