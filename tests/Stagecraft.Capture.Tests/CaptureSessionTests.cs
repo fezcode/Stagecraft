@@ -90,7 +90,8 @@ public class CaptureSessionTests
                 new CaptureSessionOptions(
                     OutputDirectory: tempDir,
                     Fps: 10.0,
-                    WriteFrameIndex: true));
+                    WriteFrameIndex: true,
+                    BackgroundPump: false));
 
             var first = await session.StartAndWaitFirstFrameAsync();
             Assert.Equal(5000, first.QpcTimestamp);
@@ -139,7 +140,8 @@ public class CaptureSessionTests
                 new CaptureSessionOptions(
                     OutputDirectory: tempDir,
                     Fps: 10.0,
-                    WriteFrameIndex: false));
+                    WriteFrameIndex: false,
+                    BackgroundPump: false));
 
             var first = await session.StartAndWaitFirstFrameAsync();
             clock.Start(first.QpcTimestamp);

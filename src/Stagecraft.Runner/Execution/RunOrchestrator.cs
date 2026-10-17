@@ -97,7 +97,8 @@ public sealed class RunOrchestrator(
             runId: runId);
 
         using var safetyHandle = options.AttachSafety?.Invoke(ctx.Safety);
-        using var runCts = CancellationTokenSource.CreateLinkedTokenSource(ct, ctx.Safety.CancellationToken);
+        using var captureFaultCts = new CancellationTokenSource();
+        using var runCts = CancellationTokenSource.CreateLinkedTokenSource(ct, ctx.Safety.CancellationToken, captureFaultCts.Token);
         ct = runCts.Token;
 
         if (options.SpeedOverride is { } spd && spd > 0) ctx.Speed = spd;
@@ -126,6 +127,8 @@ public sealed class RunOrchestrator(
 
         var status = TakeStatus.Complete;
         string? failureMessage = null;
+        using var watcherStop = new CancellationTokenSource();
+        Task? faultWatcher = null;
         CaptureInfo? captureInfo = null;
         ICaptureSource? activeCaptureSource = captureSource;
 
@@ -157,32 +160,28 @@ public sealed class RunOrchestrator(
             if (capWin is not null)
             {
                 ctx.CaptureBounds = capWin.Bounds;
-                captureInfo = new CaptureInfo(
-                    "window",
-                    capWin.Hwnd,
-                    capWin.Title,
-                    capWin.ProcessName,
-                    capWin.Bounds.ToArray(),
-                    new MonitorInfo(1, @"\\.\DISPLAY1", [0, 0, 2560, 1440], capWin.Dpi));
+                // Refined below with what the capture source itself reports (real monitor, DPI, kind).
+                captureInfo = new CaptureInfo("window", capWin.Hwnd, capWin.Title, capWin.ProcessName, capWin.Bounds.ToArray(), Monitor: null);
             }
 
-            // 2. Start capture, wait for first frame to set t0, then wait lead-in (spec 02 §4)
+            // 2. Privacy preflight BEFORE recording (the prompt's wait must not end up in the video), then start
+            //    capture, wait for the first frame to set t0, then the lead-in (spec 00 §6.1, spec 02 §4).
             activeCaptureSource = captureSource ?? options.CaptureFactory?.Invoke(takeDir, capWin);
             long? firstFrameQpc = null;
             if (activeCaptureSource is not null)
             {
+                if (options.ConfirmPreflight is not null
+                    && await activeCaptureSource.CapturePreflightAsync(ct).ConfigureAwait(false) is { } preflightPath
+                    && !options.ConfirmPreflight(preflightPath))
+                {
+                    throw new RunAbortedException(AbortReason.UserCancelled, $"Aborted after preflight snapshot inspection: {preflightPath}");
+                }
+
                 var firstFrame = await activeCaptureSource.StartAndWaitFirstFrameAsync(ct).ConfigureAwait(false);
                 firstFrameQpc = firstFrame.QpcTimestamp;
                 ctx.CaptureBounds = activeCaptureSource.CaptureBounds;
-
-                var preflightPath = Path.Combine(takeDir, "preflight.png");
-                if (options.ConfirmPreflight is not null && File.Exists(preflightPath))
-                {
-                    if (!options.ConfirmPreflight(preflightPath))
-                    {
-                        throw new RunAbortedException(AbortReason.UserCancelled, $"Aborted after preflight snapshot inspection: {preflightPath}");
-                    }
-                }
+                captureInfo = activeCaptureSource.Describe() ?? captureInfo;
+                faultWatcher = WatchCaptureAsync(activeCaptureSource, captureFaultCts, watcherStop.Token);
             }
 
             clock.Start(firstFrameQpc);
@@ -216,6 +215,13 @@ public sealed class RunOrchestrator(
                 Code = "STG2299",
                 Message = ex.Message,
             });
+        }
+        catch (OperationCanceledException) when (captureFaultCts.IsCancellationRequested)
+        {
+            status = TakeStatus.Failed;
+            failureMessage = $"capture failed: {activeCaptureSource?.Fault?.Message}";
+            ctx.LogLine("error STG2402: " + failureMessage);
+            ctx.Emit(new ErrorEvent { T = clock.Now, Code = "STG2402", Message = failureMessage });
         }
         catch (OperationCanceledException ex)
         {
@@ -283,11 +289,14 @@ public sealed class RunOrchestrator(
                     });
                 });
 
+            await watcherStop.CancelAsync().ConfigureAwait(false);
+            if (faultWatcher is not null) await faultWatcher.ConfigureAwait(false);
             if (activeCaptureSource is not null)
             {
                 try
                 {
                     await activeCaptureSource.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                    if (activeCaptureSource.Fault is { } lateFault) throw lateFault;
                 }
                 catch (Exception ex)
                 {
@@ -392,6 +401,26 @@ public sealed class RunOrchestrator(
                 throw new RunnerException("STG2103", $"Target `{target.Name}` was not ready within {target.ReadyTimeout:0.0}s", target.Span);
             }
             await ctx.Clock.DelayAsync(0.05, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Stops the run as soon as the capture reports a fault, instead of driving the app with nothing recording.</summary>
+    static async Task WatchCaptureAsync(ICaptureSource source, CancellationTokenSource onFault, CancellationToken stop)
+    {
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                if (source.Fault is not null)
+                {
+                    await onFault.CancelAsync().ConfigureAwait(false);
+                    return;
+                }
+                await Task.Delay(50, stop).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 

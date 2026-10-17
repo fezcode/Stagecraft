@@ -183,6 +183,90 @@ public class RunSafetyRecoveryTests
         Assert.Contains(input.Events, e => e.Kind == InjectedInputKind.MouseUp);
     }
 
+    sealed class ScriptedCapture : ICaptureSource
+    {
+        public List<string> Calls { get; } = [];
+        public Exception? FaultToRaise { get; set; }
+        public Exception? Fault { get; private set; }
+        public PixelRect CaptureBounds => new(0, 0, 800, 600);
+
+        public CaptureInfo? Describe() => new("monitor", null, null, null, [0, 0, 800, 600], new MonitorInfo(2, @"\\.\DISPLAY2", [1920, 0, 2560, 1440], 144));
+
+        public Task<string?> CapturePreflightAsync(CancellationToken ct = default)
+        {
+            Calls.Add("preflight");
+            return Task.FromResult<string?>("preflight.png");
+        }
+
+        public Task<CapturedFrame> StartAndWaitFirstFrameAsync(CancellationToken ct = default)
+        {
+            Calls.Add("start");
+            Fault = FaultToRaise;
+            return Task.FromResult(new CapturedFrame(1_000_000_000, 800, 600));
+        }
+
+        public Task StopAsync(CancellationToken ct = default)
+        {
+            Calls.Add("stop");
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Preflight_is_confirmed_before_recording_starts()
+    {
+        var capture = new ScriptedCapture();
+        var (orchestrator, _, _, _) = Orchestrator(capture);
+        var plan = PlanOf("target \"app\" { attach }\nscene \"s\" { wait 0.1s }");
+
+        var result = await orchestrator.RunAsync(plan, "x", NoFiles with { ConfirmPreflight = path => { capture.Calls.Add("confirm"); return true; } });
+
+        Assert.Equal(TakeStatus.Complete, result.Status);
+        Assert.Equal(["preflight", "confirm", "start", "stop"], capture.Calls);
+    }
+
+    [Fact]
+    public async Task Declining_the_preflight_never_starts_recording()
+    {
+        var capture = new ScriptedCapture();
+        var (orchestrator, _, input, _) = Orchestrator(capture);
+        var plan = PlanOf("target \"app\" { attach }\nscene \"s\" { click (5, 5) }");
+
+        var result = await orchestrator.RunAsync(plan, "x", NoFiles with { ConfirmPreflight = _ => false });
+
+        Assert.Equal(TakeStatus.Aborted, result.Status);
+        Assert.DoesNotContain("start", capture.Calls);
+        Assert.Empty(input.Events);
+    }
+
+    [Fact]
+    public async Task A_capture_fault_mid_run_stops_the_run_and_fails_the_take()
+    {
+        var capture = new ScriptedCapture { FaultToRaise = new IOException("ffmpeg exited: Error while opening encoder") };
+        var (orchestrator, clock, _, _) = Orchestrator(capture);
+        var plan = PlanOf("target \"app\" { attach }\nscene \"s\" {\n wait 1s\n wait 1s\n wait 1s\n}");
+
+        var result = await orchestrator.RunAsync(plan, "x", NoFiles).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(TakeStatus.Failed, result.Status);
+        Assert.Contains("Error while opening encoder", result.FailureMessage);
+    }
+
+    [Fact]
+    public async Task Take_manifest_records_what_the_capture_source_describes()
+    {
+        var (orchestrator, _, _, _) = Orchestrator(new ScriptedCapture());
+        var plan = PlanOf("target \"app\" { attach }\nscene \"s\" { wait 0.1s }");
+
+        var result = await orchestrator.RunAsync(plan, "x", NoFiles);
+
+        Assert.Equal("monitor", result.Manifest.Capture!.Kind);
+        Assert.Equal(@"\\.\DISPLAY2", result.Manifest.Capture.Monitor!.Device);
+        Assert.Equal(144, result.Manifest.Capture.Monitor.Dpi);
+    }
+
     sealed class Detach(Action onDispose) : IDisposable
     {
         public void Dispose() => onDispose();
