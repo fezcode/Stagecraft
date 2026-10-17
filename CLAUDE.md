@@ -32,8 +32,15 @@ zooms, keycast, captions, effects, animated hero slides). A desktop Studio (Aval
   indexing, `STG2102` ambiguity errors, 50 ms retry loop, `STG2101` Levenshtein suggestions), `DryRunInspector`,
   `Win32HighlightOverlay`, and the CLI commands `dry-run [--highlight] [--yes]` and
   `rehearse [--speed <n>] [--from <checkpoint>] [--yes]`.
-- **Next:** write plan 1d (spec 02 §11 slices 7–8: WGC capture + FFmpeg pipe encoder, `stagecraft run`), then 1e
-  (`Stagecraft.TargetApp` + `RealScreen` tests, `stagecraft pick`, `stagecraft render --plain`, exit demo).
+- **Plan 1d is implemented** (merged to `main`, 334 tests passing): `Stagecraft.Capture` (`RawBgraFrame` with crop and
+  `STG0702` mid-take resize letterboxing, CFR `FrameStamper` with bounded back-pressure and `frames.bin` index writer,
+  `FfmpegLocator` and `FfmpegEncoderSelector` for NVENC/AMF/QSV/libx264 with `yuv444p` selection, `FfmpegVideoEncoder`
+  rawvideo stdin pipe, `Win32WindowCaptureBackend` window-only/monitor/region capture with OS cursor excluded,
+  `PreflightSnapshot` zero-dependency PNG writer, and `CaptureSession`), plus CLI commands `stagecraft run` and
+  `stagecraft takes [--json]`.
+- **Next:** write and implement plan 1e (`samples/TargetApp` + `RealScreen` tests + sync probe, `stagecraft pick`,
+  `stagecraft render --plain`), followed by Phase 2 (`Stagecraft.Render`), Phase 3 (`Stagecraft.Slides`), and Phase 4
+  (`Stagecraft.Studio`).
 
 ## Owner preferences learned (from the clockt project)
 
