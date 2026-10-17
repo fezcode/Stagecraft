@@ -68,6 +68,7 @@ static class RehearseCommand
                 LeadInSeconds = 0.0,
                 WriteTakeFiles = false,
                 StagecraftVersion = AppVersion.Text,
+                AttachSafety = monitor => services.AttachSafety(monitor, stdout),
             },
             CancellationToken.None).GetAwaiter().GetResult();
 

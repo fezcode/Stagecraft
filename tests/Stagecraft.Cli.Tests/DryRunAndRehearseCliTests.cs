@@ -36,6 +36,20 @@ public class DryRunAndRehearseCliTests
                 ]));
         }
 
+        public int SafetyAttachments { get; private set; }
+        public int SafetyDetachments { get; private set; }
+
+        public IDisposable AttachSafety(Stagecraft.Runner.Safety.SafetyMonitor monitor, TextWriter output)
+        {
+            SafetyAttachments++;
+            return new Release(() => SafetyDetachments++);
+        }
+
+        sealed class Release(Action onDispose) : IDisposable
+        {
+            public void Dispose() => onDispose();
+        }
+
         ITakeClock IRunnerCliServices.Clock => Clock;
         IInputDriver IRunnerCliServices.InputDriver => InputDriver;
         ITargetResolver IRunnerCliServices.TargetResolver => TargetResolver;
@@ -113,6 +127,19 @@ public class DryRunAndRehearseCliTests
         var code = CliApp.Run(["dry-run", "demo.stage"], stdout, stderr, files, services);
         Assert.Equal(2, code);
         Assert.Contains("STG2101", stderr.ToString() + stdout.ToString());
+    }
+
+    [Fact]
+    public void Rehearse_arms_the_panic_key_and_interference_hooks_for_the_run()
+    {
+        var files = ScriptFile("target \"clockt\" { attach }\nscene \"Main\" {\n  wait 0.5s\n}\n");
+        var services = new FakeRunnerCliServices();
+
+        var code = CliApp.Run(["rehearse", "demo.stage", "--yes"], new StringWriter(), new StringWriter(), files, services);
+
+        Assert.Equal(0, code);
+        Assert.Equal(1, services.SafetyAttachments);
+        Assert.Equal(1, services.SafetyDetachments);
     }
 
     [Fact]

@@ -68,6 +68,10 @@ public sealed partial class Win32SafetyHook(SafetyMonitor monitor) : IDisposable
     const uint ModControl = 0x0002;
     const uint ModNoRepeat = 0x4000;
     const uint VkPause = 0x13;
+    const uint VkCancel = 0x03;
+    const int VkControl = 0x11;
+    const int VkMenu = 0x12;
+    public const int PanicHotKeyCancelId = 0x5355;
 
     delegate nint LowLevelHookProc(int nCode, nint wParam, nint lParam);
 
@@ -111,6 +115,12 @@ public sealed partial class Win32SafetyHook(SafetyMonitor monitor) : IDisposable
     [LibraryImport("kernel32.dll")]
     private static partial uint GetCurrentThreadId();
 
+    /// <summary>Both low-level hooks are installed (human interference is detected).</summary>
+    public bool HooksInstalled { get; private set; }
+
+    /// <summary>The panic hotkey is registered (another app may already own Ctrl+Alt+Pause).</summary>
+    public bool HotkeyRegistered { get; private set; }
+
     Thread? pumpThread;
     uint pumpThreadId;
     LowLevelHookProc? mouseProc;
@@ -142,16 +152,32 @@ public sealed partial class Win32SafetyHook(SafetyMonitor monitor) : IDisposable
             return;
         }
 
-        if (message is WmKeyDown or WmSysKeyDown)
+        if (message is not (WmKeyDown or WmSysKeyDown)) return;
+
+        // Ctrl+Alt+Pause: with Ctrl held, Pause arrives as VK_CANCEL. Seen here even if RegisterHotKey failed.
+        if (data.VkCode is VkPause or VkCancel && IsDown(VkControl) && IsDown(VkMenu))
         {
-            safety.ReportPhysicalKey($"vk:0x{data.VkCode:X2}");
+            safety.TriggerPanic();
+            return;
         }
+
+        // Modifiers alone change nothing on screen, and pressing them is how a human reaches the panic chord.
+        if (IsModifier(data.VkCode)) return;
+
+        safety.ReportPhysicalKey($"vk:0x{data.VkCode:X2}");
     }
+
+    static bool IsModifier(uint vk) => vk is 0x10 or 0x11 or 0x12 or (>= 0xA0 and <= 0xA5) or 0x5B or 0x5C;
+
+    static bool IsDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int vKey);
 
     public static void ProcessWindowMessage(int message, int wParamId, SafetyMonitor safety)
     {
         ArgumentNullException.ThrowIfNull(safety);
-        if (message == WmHotKey && wParamId == PanicHotKeyId)
+        if (message == WmHotKey && wParamId is PanicHotKeyId or PanicHotKeyCancelId)
         {
             safety.TriggerPanic();
         }
@@ -195,7 +221,10 @@ public sealed partial class Win32SafetyHook(SafetyMonitor monitor) : IDisposable
 
         var hMouse = SetWindowsHookEx(WhMouseLl, mouseProc, nint.Zero, 0);
         var hKey = SetWindowsHookEx(WhKeyboardLl, keyProc, nint.Zero, 0);
-        _ = RegisterHotKey(nint.Zero, PanicHotKeyId, ModControl | ModAlt | ModNoRepeat, VkPause);
+        var hotkey = RegisterHotKey(nint.Zero, PanicHotKeyId, ModControl | ModAlt | ModNoRepeat, VkPause);
+        var hotkeyCancel = RegisterHotKey(nint.Zero, PanicHotKeyCancelId, ModControl | ModAlt | ModNoRepeat, VkCancel);
+        HooksInstalled = hMouse != nint.Zero && hKey != nint.Zero;
+        HotkeyRegistered = hotkey || hotkeyCancel;
         ready.Set();
 
         try
@@ -208,6 +237,7 @@ public sealed partial class Win32SafetyHook(SafetyMonitor monitor) : IDisposable
         finally
         {
             _ = UnregisterHotKey(nint.Zero, PanicHotKeyId);
+            _ = UnregisterHotKey(nint.Zero, PanicHotKeyCancelId);
             if (hMouse != nint.Zero) _ = UnhookWindowsHookEx(hMouse);
             if (hKey != nint.Zero) _ = UnhookWindowsHookEx(hKey);
         }

@@ -33,6 +33,9 @@ public interface IRunnerCliServices
     TextReader Stdin { get; }
 
     IUiaBackend UiaBackend => new InMemoryUiaBackend();
+
+    /// <summary>Arms the panic key, interference hooks, Ctrl+C and the pause prompt for one run (no-op by default).</summary>
+    IDisposable AttachSafety(Stagecraft.Runner.Safety.SafetyMonitor monitor, TextWriter output) => NoSafety.Instance;
     IPickInputSource PickInputSource => new ConsolePickInputSource();
 
     FfmpegInfo LocateFfmpeg(string? explicitPath = null) =>
@@ -70,6 +73,13 @@ public interface IRunnerCliServices
     }
 }
 
+sealed class NoSafety : IDisposable
+{
+    public static readonly NoSafety Instance = new();
+
+    public void Dispose() { }
+}
+
 /// <summary>Production Windows services backed by <see cref="SendInputDriver"/>, <see cref="Win32WindowController"/>, and <see cref="FlaUiaBackend"/>.</summary>
 public sealed class WindowsRunnerCliServices : IRunnerCliServices, IDisposable
 {
@@ -97,6 +107,9 @@ public sealed class WindowsRunnerCliServices : IRunnerCliServices, IDisposable
     public TextReader Stdin { get; }
     public IUiaBackend UiaBackend => uia;
     public IPickInputSource PickInputSource { get; } = new ConsolePickInputSource();
+
+    public IDisposable AttachSafety(Stagecraft.Runner.Safety.SafetyMonitor monitor, TextWriter output) =>
+        new ConsoleSafety(monitor, Stdin, output);
 
     public void Dispose() => uia.Dispose();
 }

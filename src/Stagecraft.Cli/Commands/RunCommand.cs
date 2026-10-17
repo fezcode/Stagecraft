@@ -100,6 +100,7 @@ static class RunCommand
                 FpsOverride = fps,
                 StagecraftVersion = AppVersion.Text,
                 WriteTakeFiles = true,
+                AttachSafety = monitor => services.AttachSafety(monitor, stdout),
                 CaptureFactory = (takeDir, capWin) => services.CreateCaptureSession(new CaptureSessionRequest(
                     takeDir,
                     capWin,

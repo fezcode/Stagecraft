@@ -234,26 +234,22 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
     {
         if (!targets.TryGetValue(targetName, out var t)) return Task.CompletedTask;
 
-        api.PostCloseMessage(t.Hwnd);
-
-        // Spec 02 §5.1: only kill processes launched by this run (or when explicit `close force` is scripted).
-        // Never kill an attached user process on normal teardown.
-        if (t.WasLaunchedByUs || force)
+        // Spec 02 §5.1: never touch a process this run did not start. An attached window belongs to the user,
+        // so `close` (with or without `force`) must not close or kill it.
+        if (!t.WasLaunchedByUs)
         {
-            var killPid = t.RootLaunchedPid ?? t.Pid;
-            if (!force)
-            {
-                if (!api.WaitForProcessExit(killPid, timeoutMs: 3000))
-                {
-                    api.KillProcessTree(killPid);
-                }
-            }
-            else
-            {
-                api.KillProcessTree(killPid);
-            }
+            throw new RunnerException(
+                "STG2207",
+                $"`{targetName}` was attached, not launched by this run; Stagecraft only closes windows it started",
+                t.Span);
         }
 
+        api.PostCloseMessage(t.Hwnd);
+        var killPid = t.RootLaunchedPid ?? t.Pid;
+        if (force || !api.WaitForProcessExit(killPid, timeoutMs: 3000))
+        {
+            api.KillProcessTree(killPid);
+        }
         return Task.CompletedTask;
     }
 
