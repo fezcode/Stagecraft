@@ -66,27 +66,30 @@ static class HelpText
 
             """,
         "dry-run" => """
-            Usage: stagecraft dry-run <script> [--highlight] [--yes]
+            Usage: stagecraft dry-run <script> [--highlight] [--yes] [--ipc]
 
             Launches or attaches declared targets and resolves every selector, coordinate, marker and rectangle
-            in script order WITHOUT injecting mouse or keyboard input.
+            in script order WITHOUT injecting mouse or keyboard input. `ready when` is waited for first.
 
             Options:
               --highlight  Flash a topmost click-through border around each resolved element
               --yes        Skip the pre-run confirmation prompt
+              --ipc        Speak the JSON-lines protocol on stdin/stdout (docs/ipc-protocol.md)
               -h, --help   Show this help
 
             """,
         "rehearse" => """
-            Usage: stagecraft rehearse <script> [--speed <n>] [--from <checkpoint>] [--yes]
+            Usage: stagecraft rehearse <script> [--speed <n>] [--from <checkpoint>] [--yes] [--ipc]
 
             Runs the script against the target application with real mouse and keyboard input, without video
             capture, and prints the actual step timings. Press Ctrl+Alt+Pause at any time to abort.
 
             Options:
               --speed <n>          Multiplier for authored durations (e.g. --speed 2)
-              --from <checkpoint>  Skip live actions before `checkpoint "<name>"`
+              --from <checkpoint>  Skip live actions before `checkpoint "<name>"` (unknown names: exit 1)
               --yes                Skip the pre-run confirmation prompt
+              --ipc                Speak the JSON-lines protocol on stdin/stdout (docs/ipc-protocol.md);
+                                   implies the confirmation was given, the panic key stays armed
               -h, --help           Show this help
 
             """,
@@ -98,15 +101,17 @@ static class HelpText
 
             Options:
               --out <dir>                    Output directory for takes (default: takes/ next to script)
-              --from <checkpoint>            Skip live actions before `checkpoint "<name>"`
+              --from <checkpoint>            Skip live actions before `checkpoint "<name>"` (unknown names: exit 1)
               --seed <n>                     Random seed for human path jitter
               --fps <n>                      Override capture frame rate (default: 60)
-              --encoder <auto|nvenc|amf|qsv|x264>  H.264 encoder selection
+              --encoder <auto|nvenc|amf|qsv|x264>  H.264 encoder (auto: first that passes a test encode)
               --ffmpeg <path>                Explicit path to ffmpeg.exe (>= 6.0)
               --label <text>                 Optional label suffix on the take folder
               --preflight                    Save preflight.png before recording window captures
               --frame-index                  Write per-frame QPC index (frames.bin)
               --yes                          Skip confirmation prompts
+              --ipc                          Speak the JSON-lines protocol on stdin/stdout (docs/ipc-protocol.md);
+                                             the preflight is approved over the protocol
               -h, --help                     Show this help
 
             """,

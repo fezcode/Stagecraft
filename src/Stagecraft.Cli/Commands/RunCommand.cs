@@ -1,6 +1,6 @@
 using System.Globalization;
 using Stagecraft.Capture.Ffmpeg;
-using Stagecraft.Cli.Output;
+using Stagecraft.Cli.Ipc;
 using Stagecraft.Lang.Checking;
 using Stagecraft.Lang.Planning;
 using Stagecraft.Runner.Execution;
@@ -12,20 +12,19 @@ static class RunCommand
 {
     public static int Run(CommandArgs args, TextWriter stdout, TextWriter stderr, IScriptFiles files, IRunnerCliServices services)
     {
+        using var ipc = IpcSupport.Open(args, "run", stdout, stderr, services);
+        // Under --ipc, stdout carries only protocol messages; everything for humans goes to stderr.
+        var human = ipc is null ? stdout : stderr;
+
         var checkedScript = StageChecker.CheckFile(args.Script, files);
-        if (checkedScript.HasErrors)
-        {
-            DiagnosticPrinter.Print(checkedScript.Diagnostics, checkedScript.Parsed.Script.Source, stdout);
-            return ExitCodes.ScriptError;
-        }
+        if (checkedScript.HasErrors) return IpcSupport.ScriptErrors(ipc, checkedScript, human);
 
         double? fpsOverride = null;
         if (args.TryGetOption("--fps", out var fpsText))
         {
             if (!double.TryParse(fpsText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedFps) || parsedFps <= 0)
             {
-                stderr.WriteLine($"stagecraft run: invalid --fps value '{fpsText}'.");
-                return ExitCodes.ScriptError;
+                return IpcSupport.Refuse(ipc, stderr, ExitCodes.ScriptError, null, $"stagecraft run: invalid --fps value '{fpsText}'.");
             }
             fpsOverride = parsedFps;
         }
@@ -35,19 +34,29 @@ static class RunCommand
         {
             if (!int.TryParse(seedText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSeed))
             {
-                stderr.WriteLine($"stagecraft run: invalid --seed value '{seedText}'.");
-                return ExitCodes.ScriptError;
+                return IpcSupport.Refuse(ipc, stderr, ExitCodes.ScriptError, null, $"stagecraft run: invalid --seed value '{seedText}'.");
             }
             seedOverride = parsedSeed;
         }
 
         var encoderMode = args.TryGetOption("--encoder", out var encVal) ? encVal : "auto";
+        if (!FfmpegEncoderSelector.IsKnownMode(encoderMode))
+        {
+            return IpcSupport.Refuse(ipc, stderr, ExitCodes.ScriptError, "STG2406",
+                $"stagecraft run: invalid --encoder '{encoderMode}' (expected one of: {string.Join(", ", FfmpegEncoderSelector.KnownModes)}).");
+        }
         var explicitFfmpeg = args.TryGetOption("--ffmpeg", out var ffVal) ? ffVal : null;
         var outRoot = args.TryGetOption("--out", out var outVal) ? outVal : null;
         var fromCheckpoint = args.TryGetOption("--from", out var fromVal) ? fromVal : null;
         var label = args.TryGetOption("--label", out var lblVal) ? lblVal : null;
         var skipConfirm = args.Has("--yes");
         var writeFrameIndex = args.Has("--frame-index");
+
+        var plan = Planner.Build(checkedScript);
+        if (CheckpointGuard.Unknown(plan, fromCheckpoint) is { } unknown)
+        {
+            return IpcSupport.Refuse(ipc, stderr, ExitCodes.ScriptError, "STG2201", $"stagecraft run: {unknown}");
+        }
 
         FfmpegInfo ffmpegInfo;
         try
@@ -56,14 +65,14 @@ static class RunCommand
         }
         catch (RunnerException ex) when (ex.Code.StartsWith("STG24", StringComparison.Ordinal))
         {
-            stderr.WriteLine($"stagecraft run: error {ex.Code}: {ex.Message}");
-            return ExitCodes.Environment;
+            return IpcSupport.Refuse(ipc, stderr, ExitCodes.Environment, ex.Code, $"stagecraft run: error {ex.Code}: {ex.Message}");
         }
 
-        var plan = Planner.Build(checkedScript);
         var fps = fpsOverride ?? checkedScript.Script.Header.Fps;
+        ipc?.Plan(plan);
 
-        if (!PreRunPrompt.ConfirmOrAbort(
+        // Under --ipc the Studio has already asked the user (spec 05 §5).
+        if (ipc is null && !PreRunPrompt.ConfirmOrAbort(
             plan,
             actionName: "run",
             movesMouseAndKeyboard: true,
@@ -87,57 +96,52 @@ static class RunCommand
             services.ConditionProbe,
             services.ShellRunner);
 
-        var rawText = files.ReadAllText(args.Script);
-        var result = orchestrator.RunAsync(
-            plan,
-            rawText,
-            new RunOptions
-            {
-                OutputRoot = outRoot,
-                Label = label,
-                FromCheckpoint = fromCheckpoint,
-                SeedOverride = seedOverride,
-                FpsOverride = fps,
-                StagecraftVersion = AppVersion.Text,
-                WriteTakeFiles = true,
-                AttachSafety = monitor => services.AttachSafety(monitor, stdout),
-                CaptureFactory = (takeDir, capWin) => services.CreateCaptureSession(new CaptureSessionRequest(
-                    takeDir,
-                    checkedScript.Script.Capture,
-                    capWin,
-                    ffmpegInfo,
-                    fps,
-                    encoderMode,
-                    writeFrameIndex,
-                    savePreflight)),
-                ConfirmPreflight = savePreflight && !skipConfirm
-                    ? preflightPath =>
+        var options = IpcSupport.Wire(new RunOptions
+        {
+            OutputRoot = outRoot,
+            Label = label,
+            FromCheckpoint = fromCheckpoint,
+            SeedOverride = seedOverride,
+            FpsOverride = fps,
+            StagecraftVersion = AppVersion.Text,
+            WriteTakeFiles = true,
+            CaptureFactory = (takeDir, capWin) => services.CreateCaptureSession(new CaptureSessionRequest(
+                takeDir,
+                checkedScript.Script.Capture,
+                capWin,
+                ffmpegInfo,
+                fps,
+                encoderMode,
+                writeFrameIndex,
+                savePreflight)),
+            ConfirmPreflight = !savePreflight || skipConfirm
+                ? null
+                : ipc is not null
+                    ? ipc.ConfirmPreflight
+                    : preflightPath =>
                     {
                         stdout.WriteLine($"Preflight snapshot saved: {preflightPath}");
                         stdout.Write("Inspect preflight.png for privacy. Press Enter to start recording (or type 'n' to abort): ");
                         stdout.Flush();
                         var line = services.Stdin.ReadLine();
                         return line is not null && !line.Trim().StartsWith("n", StringComparison.OrdinalIgnoreCase);
-                    }
-                    : null,
-            }).GetAwaiter().GetResult();
+                    },
+        }, ipc, services, human);
 
-        stdout.WriteLine($"Take directory: {result.TakeDirectory}");
-        stdout.WriteLine(string.Create(
+        var result = orchestrator.RunAsync(plan, files.ReadAllText(args.Script), options).GetAwaiter().GetResult();
+
+        human.WriteLine($"Take directory: {result.TakeDirectory}");
+        human.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"run {result.Status.ToString().ToLowerInvariant()} in {result.Manifest.Duration:0.00}s ({result.Manifest.Video?.Frames ?? 0} frames)"));
 
-        if (result.Status != TakeStatus.Complete && result.FailureMessage is { } why)
+        string? failure = null;
+        if (result.Status != TakeStatus.Complete)
         {
-            stderr.WriteLine($"run {result.Status.ToString().ToLowerInvariant()}: {(result.FailureCode is { } code ? code + ": " : "")}{why}");
+            failure = IpcSupport.FailureLine("run", args.Script, result);
+            stderr.WriteLine(failure);
         }
-        return result.Status switch
-        {
-            TakeStatus.Complete => ExitCodes.Ok,
-            TakeStatus.Aborted => ExitCodes.Aborted,
-            // Capture, FFmpeg and display problems are the environment, not the script (spec 02 §2).
-            _ when result.FailureCode?.StartsWith("STG24", StringComparison.Ordinal) == true => ExitCodes.Environment,
-            _ => ExitCodes.RuntimeFailure,
-        };
+        return IpcSupport.Finish(ipc, IpcSupport.ExitCodeOf(result), IpcSupport.StatusName(result.Status), result.TakeDirectory,
+            result.FailureCode, failure);
     }
 }

@@ -1,5 +1,5 @@
 using System.Globalization;
-using Stagecraft.Cli.Output;
+using Stagecraft.Cli.Ipc;
 using Stagecraft.Lang.Checking;
 using Stagecraft.Lang.Planning;
 using Stagecraft.Runner.Execution;
@@ -12,37 +12,39 @@ static class RehearseCommand
 {
     public static int Run(CommandArgs args, TextWriter stdout, TextWriter stderr, IScriptFiles files, IRunnerCliServices services)
     {
+        using var ipc = IpcSupport.Open(args, "rehearse", stdout, stderr, services);
+        var human = ipc is null ? stdout : stderr;
+
         var check = StageChecker.CheckFile(args.Script, files);
-        if (check.HasErrors)
-        {
-            DiagnosticPrinter.Print(check.Diagnostics, check.Parsed.Script.Source, stdout);
-            return ExitCodes.ScriptError;
-        }
+        if (check.HasErrors) return IpcSupport.ScriptErrors(ipc, check, human);
 
         double? speedOverride = null;
         if (args.TryGetOption("--speed", out var speedStr))
         {
             if (!double.TryParse(speedStr, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedSpeed) || parsedSpeed <= 0)
             {
-                stderr.WriteLine($"stagecraft rehearse: invalid --speed '{speedStr}' (expected a positive number).");
-                return ExitCodes.ScriptError;
+                return IpcSupport.Refuse(ipc, stderr, ExitCodes.ScriptError, null,
+                    $"stagecraft rehearse: invalid --speed '{speedStr}' (expected a positive number).");
             }
             speedOverride = parsedSpeed;
         }
 
         args.TryGetOption("--from", out var fromCheckpoint);
-
         var plan = Planner.Build(check);
-        var confirmed = PreRunPrompt.ConfirmOrAbort(
+        if (CheckpointGuard.Unknown(plan, fromCheckpoint) is { } unknown)
+        {
+            return IpcSupport.Refuse(ipc, stderr, ExitCodes.ScriptError, "STG2201", $"stagecraft rehearse: {unknown}");
+        }
+        ipc?.Plan(plan);
+
+        if (ipc is null && !PreRunPrompt.ConfirmOrAbort(
             plan,
             actionName: "rehearse",
             movesMouseAndKeyboard: true,
             autoConfirm: args.Has("--yes"),
             speedOverride: speedOverride,
             services.Stdin,
-            stdout);
-
-        if (!confirmed)
+            stdout))
         {
             stderr.WriteLine("rehearse aborted by user.");
             return ExitCodes.Aborted;
@@ -57,21 +59,32 @@ static class RehearseCommand
             services.ShellRunner,
             captureSource: null);
 
-        var rawText = files.ReadAllText(args.Script);
-        var runResult = orchestrator.RunAsync(
-            plan,
-            rawText,
-            new RunOptions
-            {
-                SpeedOverride = speedOverride,
-                FromCheckpoint = fromCheckpoint,
-                LeadInSeconds = 0.0,
-                WriteTakeFiles = false,
-                StagecraftVersion = AppVersion.Text,
-                AttachSafety = monitor => services.AttachSafety(monitor, stdout),
-            },
-            CancellationToken.None).GetAwaiter().GetResult();
+        var options = IpcSupport.Wire(new RunOptions
+        {
+            SpeedOverride = speedOverride,
+            FromCheckpoint = string.IsNullOrEmpty(fromCheckpoint) ? null : fromCheckpoint,
+            LeadInSeconds = 0.0,
+            WriteTakeFiles = false,
+            StagecraftVersion = AppVersion.Text,
+        }, ipc, services, human);
 
+        var runResult = orchestrator.RunAsync(plan, files.ReadAllText(args.Script), options, CancellationToken.None).GetAwaiter().GetResult();
+
+        PrintTimings(runResult, human);
+
+        if (runResult.Status == TakeStatus.Complete)
+        {
+            human.WriteLine($"rehearsal complete in {runResult.Manifest.Duration.ToString("0.00", CultureInfo.InvariantCulture)}s.");
+            return IpcSupport.Finish(ipc, ExitCodes.Ok, "complete", null, null, null);
+        }
+
+        var failure = IpcSupport.FailureLine("rehearse", args.Script, runResult);
+        stderr.WriteLine(failure);
+        return IpcSupport.Finish(ipc, IpcSupport.ExitCodeOf(runResult), IpcSupport.StatusName(runResult.Status), null, runResult.FailureCode, failure);
+    }
+
+    static void PrintTimings(RunResult runResult, TextWriter output)
+    {
         var stepBegins = new Dictionary<string, StepBeginEvent>(StringComparer.Ordinal);
         foreach (var evt in runResult.Events)
         {
@@ -83,22 +96,8 @@ static class RehearseCommand
             {
                 var startT = stepBegins.TryGetValue(end.Step, out var b) ? b.T : end.T;
                 var verb = stepBegins.TryGetValue(end.Step, out var b2) ? b2.Verb : "";
-                stdout.WriteLine($"{startT.ToString("0.00", CultureInfo.InvariantCulture)}–{end.T.ToString("0.00", CultureInfo.InvariantCulture)}s  {end.Step,-4} {verb,-12} [{end.Status}]");
+                output.WriteLine($"{startT.ToString("0.00", CultureInfo.InvariantCulture)}–{end.T.ToString("0.00", CultureInfo.InvariantCulture)}s  {end.Step,-4} {verb,-12} [{end.Status}]");
             }
         }
-
-        if (runResult.Status == TakeStatus.Complete)
-        {
-            stdout.WriteLine($"rehearsal complete in {runResult.Manifest.Duration.ToString("0.00", CultureInfo.InvariantCulture)}s.");
-            return ExitCodes.Ok;
-        }
-        if (runResult.Status == TakeStatus.Aborted)
-        {
-            stderr.WriteLine($"rehearse aborted: {runResult.FailureMessage}");
-            return ExitCodes.Aborted;
-        }
-
-        stderr.WriteLine($"rehearse failed: {runResult.FailureMessage}");
-        return ExitCodes.RuntimeFailure;
     }
 }

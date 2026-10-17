@@ -86,7 +86,7 @@ public sealed class WindowsRunnerCliServices : IRunnerCliServices, IDisposable
         InputDriver = new SendInputDriver();
         WindowController = new Win32WindowController(clock: Clock);
         TargetResolver = new LiveTargetResolver(uia, Clock);
-        ConditionProbe = new LiveConditionProbe(uia, WindowController);
+        ConditionProbe = new LiveConditionProbe(uia, WindowController, Clock);
         ShellRunner = new ProcessShellRunner();
         HighlightOverlay = new Win32HighlightOverlay(Clock);
         Stdin = stdin ?? Console.In;
@@ -106,5 +106,9 @@ public sealed class WindowsRunnerCliServices : IRunnerCliServices, IDisposable
     public IDisposable AttachSafety(Stagecraft.Runner.Safety.SafetyMonitor monitor, TextWriter output) =>
         new ConsoleSafety(monitor, Stdin, output);
 
-    public void Dispose() => uia.Dispose();
+    public void Dispose()
+    {
+        (HighlightOverlay as IDisposable)?.Dispose();
+        uia.Dispose();
+    }
 }

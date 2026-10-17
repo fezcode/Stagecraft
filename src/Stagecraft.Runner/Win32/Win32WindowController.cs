@@ -281,7 +281,8 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
             win.FileVersion,
             win.Pid,
             win.ExtendedBounds,
-            win.Dpi);
+            win.Dpi,
+            win.ClassName);
 
         targets[name] = new ManagedTarget(name, win.Hwnd, win.Pid, launchedRootPid, launchedByUs, state, span);
         return state;
