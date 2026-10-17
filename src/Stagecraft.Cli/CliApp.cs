@@ -46,6 +46,7 @@ public static class CliApp
         new("run", ["--yes", "--preflight", "--frame-index"], ["--out", "--from", "--seed", "--fps", "--encoder", "--ffmpeg", "--label"], (a, o, e, f, s) => RunWithServices(s, svc => RunCommand.Run(a, o, e, f, svc))),
         new("pick", [], ["--target", "--script"], (a, o, e, f, s) => RunWithServices(s, svc => PickCommand.Run(a, o, e, f, svc)), RequireScriptFile: false),
         new("takes", ["--json"], [], (a, o, e, _, _) => TakesCommand.Run(a, o, e), RequireScriptFile: false),
+        new("render", ["--plain", "--draft", "--report"], ["--preset", "--out", "--format", "--size", "--fps", "--from", "--to", "--scene", "--ffmpeg"], (a, o, e, _, s) => RunWithServices(s, svc => RenderCommand.Run(a, o, e, svc)), RequireScriptFile: false),
     ];
 
     static int RunWithServices(IRunnerCliServices? provided, Func<IRunnerCliServices, int> action)

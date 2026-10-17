@@ -16,6 +16,7 @@ static class HelpText
           run <script> [--out <dir>]            Drive the target application and record a take
           pick [--target <win>] [--script <s>]  Interactive marker and UIA selector picker
           takes [<dir>] [--json]                List recorded takes with status, duration and script
+          render <take> [--plain] [--out <f>]   Render a take into a produced video (MP4/WebM/GIF)
 
         Options:
           -h, --help       Show help (also: stagecraft <command> --help)
@@ -131,6 +132,28 @@ static class HelpText
             Options:
               --json       Machine-readable JSON output
               -h, --help   Show this help
+
+            """,
+        "render" => """
+            Usage: stagecraft render <take> [--plain] [--preset <name>] [--out <file>] [options]
+
+            Renders a recorded take folder (`take.json`, `raw.mkv`, `events.jsonl`) into a produced video.
+            With `--plain`, draws a simple 2x vector arrow cursor and red click indicator onto the raw video.
+
+            Options:
+              --plain                        Minimal burn-in cursor render for take verification
+              --preset <name>                Render preset (screen-studio, minimal, presentation, docs-gif, cinematic)
+              --out <file>                   Output file path (default: <take>/render.mp4 or plain.mp4)
+              --format <mp4|webm|gif|png-seq|apng>  Output format
+              --size <WxH>                   Output canvas size override (e.g. 1920x1080)
+              --fps <n>                      Output frame rate override
+              --from <time>                  Start time in seconds
+              --to <time>                    End time in seconds
+              --scene <name>                 Render only a single named scene
+              --draft                        Half-resolution fast preview encode
+              --report                       Write render-report.json alongside the output
+              --ffmpeg <path>                Explicit path to ffmpeg.exe (>= 6.0)
+              -h, --help                     Show this help
 
             """,
         _ => Root,

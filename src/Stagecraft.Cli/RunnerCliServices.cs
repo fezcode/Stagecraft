@@ -1,6 +1,7 @@
 using System.Globalization;
 using Stagecraft.Capture;
 using Stagecraft.Capture.Ffmpeg;
+using Stagecraft.Render.VideoIo;
 using Stagecraft.Runner.Abstractions;
 using Stagecraft.Runner.Execution;
 using Stagecraft.Runner.Picker;
@@ -19,7 +20,7 @@ public sealed record CaptureSessionRequest(
     bool WriteFrameIndex,
     bool SavePreflightPng);
 
-/// <summary>Runner dependencies used by <c>dry-run</c>, <c>rehearse</c>, <c>run</c>, and <c>pick</c> CLI commands.</summary>
+/// <summary>Runner dependencies used by <c>dry-run</c>, <c>rehearse</c>, <c>run</c>, <c>pick</c>, and <c>render</c> CLI commands.</summary>
 public interface IRunnerCliServices
 {
     ITakeClock Clock { get; }
@@ -36,6 +37,12 @@ public interface IRunnerCliServices
 
     FfmpegInfo LocateFfmpeg(string? explicitPath = null) =>
         new FfmpegLocator().Locate(explicitPath);
+
+    IVideoFrameSource CreateRenderFrameSource(FfmpegInfo ffmpeg, string videoFilePath, int width, int height, double fps, int expectedFrames) =>
+        new FfmpegVideoFrameSource(ffmpeg.ExePath, videoFilePath, width, height, fps, expectedFrames);
+
+    IRenderVideoSink CreateRenderVideoSink(FfmpegInfo ffmpeg, string format, bool draft) =>
+        new FfmpegRenderVideoSink(ffmpeg.ExePath, format, draft);
 
     ICaptureSource CreateCaptureSession(CaptureSessionRequest request)
     {

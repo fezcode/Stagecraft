@@ -57,10 +57,10 @@ both headless tests and opt-in `Category=RealScreen` integration tests (spec 02 
   `src/Stagecraft.Cli/Commands/RenderCommand.cs`,
   `tests/Stagecraft.Render.Tests/PlainRenderAndSyncTests.cs`
 
-- [ ] **Step 1: Add `SkiaSharp` to `Directory.Packages.props`, create `Stagecraft.Render` and `Stagecraft.Render.Tests`**
-- [ ] **Step 2: Implement `PlainTakeRenderer`, `SyncProbeAnalyzer`, `FfmpegVideoIo`, and `RenderCommand`**
-- [ ] **Step 3: Run tests and verify they pass**
-- [ ] **Step 4: Commit** — `Add Stagecraft.Render plain renderer, sync probe analyzer and render --plain command`
+- [x] **Step 1: Add `SkiaSharp` to `Directory.Packages.props`, create `Stagecraft.Render` and `Stagecraft.Render.Tests`**
+- [x] **Step 2: Implement `PlainTakeRenderer`, `SyncProbeAnalyzer`, `FfmpegVideoIo`, and `RenderCommand`**
+- [x] **Step 3: Run tests and verify they pass**
+- [x] **Step 4: Commit** — `Add Stagecraft.Render plain renderer, sync probe analyzer and render --plain command`
 
 ---
 

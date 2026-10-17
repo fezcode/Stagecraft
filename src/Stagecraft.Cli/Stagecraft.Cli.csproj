@@ -16,6 +16,7 @@
     <ProjectReference Include="..\Stagecraft.Timeline\Stagecraft.Timeline.csproj" />
     <ProjectReference Include="..\Stagecraft.Runner\Stagecraft.Runner.csproj" />
     <ProjectReference Include="..\Stagecraft.Capture\Stagecraft.Capture.csproj" />
+    <ProjectReference Include="..\Stagecraft.Render\Stagecraft.Render.csproj" />
     <InternalsVisibleTo Include="Stagecraft.Cli.Tests" />
   </ItemGroup>
 </Project>

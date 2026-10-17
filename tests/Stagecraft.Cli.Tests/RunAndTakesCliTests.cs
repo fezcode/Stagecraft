@@ -1,6 +1,8 @@
 using Stagecraft.Capture;
 using Stagecraft.Capture.Ffmpeg;
 using Stagecraft.Cli;
+using Stagecraft.Render;
+using Stagecraft.Render.VideoIo;
 using Stagecraft.Runner.Abstractions;
 using Stagecraft.Runner.Execution;
 using Stagecraft.Runner.Fakes;
@@ -44,6 +46,7 @@ public class RunAndTakesCliTests
         public FakeShellRunner ShellRunner { get; } = new();
         public TextReader Stdin { get; set; } = new StringReader("\n");
         public MemoryVideoEncoder LastEncoder { get; private set; } = new();
+        public InMemoryRenderVideoSink LastRenderSink { get; private set; } = new();
         public bool FfmpegMissing { get; set; }
 
         public FakeRunCliServices()
@@ -76,6 +79,22 @@ public class RunAndTakesCliTests
                 throw new RunnerException("STG2401", "FFmpeg >= 6.0 was not found.");
             }
             return new FfmpegInfo(@"C:\fake\ffmpeg.exe", "ffmpeg version 6.1.1", new HashSet<string>(["libx264"]));
+        }
+
+        public IVideoFrameSource CreateRenderFrameSource(FfmpegInfo ffmpeg, string videoFilePath, int width, int height, double fps, int expectedFrames)
+        {
+            var list = new List<RawCanvasFrame>();
+            for (var i = 0; i < Math.Max(1, expectedFrames); i++)
+            {
+                list.Add(RawCanvasFrame.CreateSolid(width, height, 30, 30, 30));
+            }
+            return new InMemoryVideoFrameSource(width, height, fps, list);
+        }
+
+        public IRenderVideoSink CreateRenderVideoSink(FfmpegInfo ffmpeg, string format, bool draft)
+        {
+            LastRenderSink = new InMemoryRenderVideoSink();
+            return LastRenderSink;
         }
 
         public ICaptureSource CreateCaptureSession(CaptureSessionRequest request)
@@ -192,6 +211,15 @@ public class RunAndTakesCliTests
             var jsonCode = CliApp.Run(["takes", tempOut, "--json"], jsonOut, stderr, files, services);
             Assert.Equal(0, jsonCode);
             Assert.Contains("\"status\": \"complete\"", jsonOut.ToString());
+
+            // Now render --plain on the take folder
+            var plainOutPath = Path.Combine(takeDir, "plain.mp4");
+            var renderOut = new StringWriter();
+            var renderCode = CliApp.Run(["render", takeDir, "--plain", "--out", plainOutPath], renderOut, stderr, files, services);
+            Assert.Equal(0, renderCode);
+            Assert.True(services.LastRenderSink.Completed);
+            Assert.True(services.LastRenderSink.FramesWritten > 0);
+            Assert.True(File.Exists(plainOutPath));
         }
         finally
         {

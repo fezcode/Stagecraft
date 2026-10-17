@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Stagecraft.Render</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" />
+    <ProjectReference Include="..\Stagecraft.Lang\Stagecraft.Lang.csproj" />
+    <ProjectReference Include="..\Stagecraft.Timeline\Stagecraft.Timeline.csproj" />
+    <InternalsVisibleTo Include="Stagecraft.Render.Tests" />
+  </ItemGroup>
+</Project>
