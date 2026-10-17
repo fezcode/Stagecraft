@@ -13,7 +13,8 @@ public sealed record WindowStateInfo(
     string? FileVersion,
     int? Pid,
     PixelRect Bounds,
-    int Dpi);
+    int Dpi,
+    string? ClassName = null);
 
 /// <summary>Controls target application windows (spec 02 §5.1, §5.3).</summary>
 public interface IWindowController

@@ -28,6 +28,18 @@ public sealed class Scheduler(RunnerExecutionContext context)
         sceneIndex = 0;
         targetCheckpoint = fromCheckpoint;
         skippingUntilCheckpoint = !string.IsNullOrEmpty(fromCheckpoint);
+        if (skippingUntilCheckpoint)
+        {
+            var names = CheckpointNames(plan);
+            if (!names.Contains(fromCheckpoint!, StringComparer.Ordinal))
+            {
+                throw new RunnerException(
+                    "STG2201",
+                    names.Count == 0
+                        ? $"--from \"{fromCheckpoint}\": the script has no checkpoints"
+                        : $"--from \"{fromCheckpoint}\": no such checkpoint; the script has {string.Join(", ", names.Select(n => $"\"{n}\""))}");
+            }
+        }
 
         if (context.Script.Header.DefaultCursor is { } defaultCursor)
         {
@@ -36,6 +48,24 @@ public sealed class Scheduler(RunnerExecutionContext context)
 
         await RunSequenceAsync(plan.Root.Children, token).ConfigureAwait(false);
         await context.StopTrackersAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The names of the plan's <c>checkpoint</c> statements in document order (for <c>--from</c>).</summary>
+    public static IReadOnlyList<string> CheckpointNames(Plan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var names = new List<string>();
+        Collect(plan.Root);
+        return names;
+
+        void Collect(PlanNode node)
+        {
+            if (node.Statement is { Verb: "checkpoint" } stmt && stmt.Values.GetOrDefault<StringLiteral>("name") is { } name)
+            {
+                names.Add(name.Display);
+            }
+            foreach (var child in node.Children) Collect(child);
+        }
     }
 
     async Task RunSequenceAsync(IReadOnlyList<PlanNode> nodes, CancellationToken ct)
@@ -275,7 +305,7 @@ public sealed class Scheduler(RunnerExecutionContext context)
                 Status = wasLate ? "late" : "ok",
             });
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             context.Emit(new StepEndEvent
             {
@@ -286,6 +316,9 @@ public sealed class Scheduler(RunnerExecutionContext context)
                 Label = stmt.Label,
                 Status = "failed",
             });
+            // Resolver and window-controller errors know nothing of the script: give them the statement's span so
+            // the message reads file:line:col (spec 02 §7).
+            if (ex is RunnerException { Span: null } re) throw new RunnerException(re.Code, re.Message, stmt.Span);
             throw;
         }
     }
@@ -363,7 +396,8 @@ public sealed class Scheduler(RunnerExecutionContext context)
 
     async Task<bool> ApplyPinIfNeededAsync(BoundStatement? stmt, string stepId, CancellationToken ct)
     {
-        if (stmt?.Pin is not { } pin) return false;
+        // While skipping to a `--from` checkpoint nothing runs, so pins must not wait in real time either.
+        if (stmt?.Pin is not { } pin || skippingUntilCheckpoint) return false;
         // `at` pin times are NOT scaled by speed (spec 01 §4)
         var targetTime = pin.FromTakeStart ? pin.Seconds : context.CurrentSceneStart + pin.Seconds;
         var now = context.Clock.Now;

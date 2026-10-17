@@ -236,7 +236,8 @@ public sealed class FakeWindowController : IWindowController
             "1.0.0.0",
             4242,
             bounds,
-            96);
+            96,
+            "FakeWindow");
         windows[target.Name] = info;
         Operations.Add($"launch-or-attach:{target.Name}");
         return Task.FromResult(info);
@@ -244,7 +245,7 @@ public sealed class FakeWindowController : IWindowController
 
     public Task<WindowStateInfo> LaunchMidScriptAsync(string name, string exePath, string? args, string? cwd, IReadOnlyDictionary<string, string> env, CancellationToken ct = default)
     {
-        var info = new WindowStateInfo(name, "0x1002", name, Path.GetFileName(exePath), exePath, "1.0.0.0", 4243, DefaultBounds, 96);
+        var info = new WindowStateInfo(name, "0x1002", name, Path.GetFileName(exePath), exePath, "1.0.0.0", 4243, DefaultBounds, 96, "FakeWindow");
         windows[name] = info;
         Operations.Add($"launch:{name}:{exePath}");
         return Task.FromResult(info);

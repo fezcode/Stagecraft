@@ -222,13 +222,15 @@ public static class PointerExecutor
             ctx.CaptureBounds);
 
         var startTime = ctx.Clock.Now;
+        var pausedBefore = ctx.Safety.TotalPausedSeconds;
         for (var i = 0; i < samples.Count; i++)
         {
             // Time spent paused (interference prompt) shifts the rest of the path, so resuming continues the glide
             // at its normal pace instead of firing the overdue samples in a burst.
-            var beforePause = ctx.Clock.Now;
             await ctx.Safety.WaitIfPausedAsync(ct).ConfigureAwait(false);
-            startTime += ctx.Clock.Now - beforePause;
+            var paused = ctx.Safety.TotalPausedSeconds;
+            startTime += paused - pausedBefore;
+            pausedBefore = paused;
             var sample = samples[i];
             if (i > 0)
             {
