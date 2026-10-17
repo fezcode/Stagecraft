@@ -1,0 +1,17 @@
+{
+  "name": "midnight",
+  "accent": "#7c5cff",
+  "ink": "#f4f6fb",
+  "paper": "#0e1017",
+  "muted": "#8b92a8",
+  "danger": "#ef4444",
+  "success": "#22c55e",
+  "fontUi": "Segoe UI",
+  "fontDisplay": "Segoe UI Semibold",
+  "fontMono": "Cascadia Mono",
+  "cornerRadius": 14,
+  "shadowBlur": 28,
+  "captionGlassBlur": 14,
+  "keycastBg": "#1c1f2b",
+  "keycastFg": "#f4f6fb"
+}

@@ -1,0 +1,19 @@
+{
+  "name": "screen-studio",
+  "theme": "midnight",
+  "backgroundKind": "studio",
+  "backgroundColorA": "#1e1b4b",
+  "backgroundColorB": "#0f172a",
+  "framePaddingPercent": 6.0,
+  "frameCornerRadius": 14.0,
+  "frameShadow": true,
+  "cursorStyle": "arrow-modern",
+  "cursorSize": 1.7,
+  "cursorTilt": "natural",
+  "cursorRipple": true,
+  "autoCursor": true,
+  "autoZoom": true,
+  "keycastStyle": "pill",
+  "defaultTransition": "fade",
+  "defaultTransitionDuration": 0.4
+}

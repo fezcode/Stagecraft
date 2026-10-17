@@ -1,0 +1,17 @@
+{
+  "name": "daylight",
+  "accent": "#4f46e5",
+  "ink": "#111827",
+  "paper": "#f8fafc",
+  "muted": "#64748b",
+  "danger": "#dc2626",
+  "success": "#16a34a",
+  "fontUi": "Segoe UI",
+  "fontDisplay": "Segoe UI Semibold",
+  "fontMono": "Cascadia Mono",
+  "cornerRadius": 14,
+  "shadowBlur": 24,
+  "captionGlassBlur": 14,
+  "keycastBg": "#ffffff",
+  "keycastFg": "#111827"
+}
