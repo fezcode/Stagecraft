@@ -177,7 +177,8 @@ public static class SlideAnimationEngine
         "author" => [new("author", "rise", 0.6, 0.75, "none", 0, "expo-out")],
         "code" => [new("code", "rise", 0.6, 0.25, "lines", 0.05, "expo-out")],
         "label" => [new("label", "rise", 0.6, 0.2, "none", 0, "expo-out")],
-        "background" => [new("background", "none", 0.01, 0, "none", 0, "linear")],
+        "background" or "decor" => [new(role, "fade", 1.2, 0.2, "none", 0, "ease-out")],
+        "overlay" => [new("overlay", "rise", 0.6, 0, "none", 0, "expo-out")],
         _ => [new(role, "fade", 0.5, 0.15, "none", 0, "ease-out")],
     };
 

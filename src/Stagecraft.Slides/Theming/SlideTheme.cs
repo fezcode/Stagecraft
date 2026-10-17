@@ -39,7 +39,7 @@ public sealed class SlideTheme
         SurfaceRaised = IsDark ? Mix(Paper, Ink, 0.09f) : Mix(SKColors.White, Paper, 0.35f);
         Border = Ink.WithAlpha((byte)(IsDark ? 30 : 26));
         BorderStrong = Ink.WithAlpha((byte)(IsDark ? 56 : 46));
-        Muted = EnsureContrast(RenderTheme.ParseColor(theme.Muted), Paper, 4.6);
+        Muted = EnsureContrast(RenderTheme.ParseColor(theme.Muted), Paper, 5.6);
 
         // Accent used as text: lifted towards ink on dark themes so it never sits accent-on-accent.
         AccentText = EnsureContrast(IsDark ? Mix(Accent, Ink, 0.28f) : Mix(Accent, Ink, 0.12f), Paper, 4.6);
@@ -77,11 +77,11 @@ public sealed class SlideTheme
     public float Display => 124f * Unit;
     public float TitleSize => 84f * Unit;
     public float Heading => 56f * Unit;
-    public float SubtitleSize => 36f * Unit;
-    public float BodySize => 30f * Unit;
-    public float SmallSize => 24f * Unit;
-    public float KickerSize => 22f * Unit;
-    public float CodeSize => 26f * Unit;
+    public float SubtitleSize => 40f * Unit;
+    public float BodySize => 34f * Unit;
+    public float SmallSize => 26f * Unit;
+    public float KickerSize => 24f * Unit;
+    public float CodeSize => 32f * Unit;
 
     /// <summary>8-pt grid step <paramref name="n"/> × 8 px, scaled to the canvas.</summary>
     public float Space(float n) => n * 8f * Unit;
