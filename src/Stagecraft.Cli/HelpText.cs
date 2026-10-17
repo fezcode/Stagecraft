@@ -17,6 +17,7 @@ static class HelpText
           pick [--target <win>] [--script <s>]  Interactive marker and UIA selector picker
           takes [<dir>] [--json]                List recorded takes with status, duration and script
           render <take> [--plain] [--out <f>]   Render a take into a produced video (MP4/WebM/GIF)
+          slides <script> [--png] [--pdf]       Export hero slides from a script to PNG and/or handout PDF
 
         Options:
           -h, --help       Show help (also: stagecraft <command> --help)
@@ -154,6 +155,21 @@ static class HelpText
               --report                       Write render-report.json alongside the output
               --ffmpeg <path>                Explicit path to ffmpeg.exe (>= 6.0)
               -h, --help                     Show this help
+
+            """,
+        "slides" => """
+            Usage: stagecraft slides <script> [--png] [--pdf] [--theme <name>] [--size <WxH>] [--out <dir>]
+
+            Exports every `slide` block in a .stage script to settled PNG images and/or a multi-page
+            handout PDF.
+
+            Options:
+              --png          Export settled PNG images (default when --pdf is not specified)
+              --pdf          Export multi-page handout PDF (slides-handout.pdf)
+              --theme <name> Theme override (midnight, daylight, cyberpunk, paper, terminal)
+              --size <WxH>   Canvas size override (default: 1920x1080)
+              --out <dir>    Output directory (default: slides-out/ next to script)
+              -h, --help     Show this help
 
             """,
         _ => Root,

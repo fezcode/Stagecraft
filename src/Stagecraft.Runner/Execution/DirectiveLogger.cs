@@ -87,6 +87,26 @@ public static class DirectiveLogger
             args["rest"] = JsonSerializer.SerializeToElement(stmt.Rest.Select(TermPrinter.Print).ToArray());
         }
 
+        if (stmt.Children.Count > 0)
+        {
+            args["elements"] = JsonSerializer.SerializeToElement(SerializeChildren(stmt.Children, ctx));
+            foreach (var child in stmt.Children)
+            {
+                if (child.Verb is "title" or "subtitle" or "kicker" or "quote" or "author" or "code" or "qr" or "logo" or "id" &&
+                    child.Values.GetOrDefault<StringLiteral>("text") is { } textLit &&
+                    !args.ContainsKey(child.Verb))
+                {
+                    args[child.Verb] = JsonSerializer.SerializeToElement(ctx.Interpolate(textLit));
+                }
+                else if (child.Verb == "bullets" &&
+                         child.Values.GetOrDefault<IReadOnlyList<StringLiteral>>("items") is { } items &&
+                         !args.ContainsKey("bullets"))
+                {
+                    args["bullets"] = JsonSerializer.SerializeToElement(items.Select(ctx.Interpolate).ToArray());
+                }
+            }
+        }
+
         double? duration = null;
         if (v.Has("duration"))
         {
@@ -201,5 +221,43 @@ public static class DirectiveLogger
         });
 
         ctx.RegisterTracker(trackerCts, task, scope);
+    }
+
+    static List<Dictionary<string, object?>> SerializeChildren(IReadOnlyList<BoundStatement> children, RunnerExecutionContext ctx)
+    {
+        var list = new List<Dictionary<string, object?>>(children.Count);
+        foreach (var child in children)
+        {
+            var dict = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["verb"] = child.Verb,
+            };
+            if (child.Values.GetOrDefault<StringLiteral>("text") is { } strLit)
+            {
+                dict["text"] = ctx.Interpolate(strLit);
+            }
+            if (child.Values.GetOrDefault<IReadOnlyList<StringLiteral>>("items") is { } items)
+            {
+                dict["items"] = items.Select(ctx.Interpolate).ToArray();
+            }
+            if (child.Values.GetOrDefault<IconRef>("icon") is { } icon)
+            {
+                dict["icon"] = $"{icon.Set}:{icon.Name}";
+            }
+            if (child.Values.GetOrDefault<string>("element") is { } elemName)
+            {
+                dict["element"] = elemName;
+            }
+            if (child.Rest.Count > 0)
+            {
+                dict["rest"] = child.Rest.Select(TermPrinter.Print).ToArray();
+            }
+            if (child.Children.Count > 0)
+            {
+                dict["children"] = SerializeChildren(child.Children, ctx);
+            }
+            list.Add(dict);
+        }
+        return list;
     }
 }

@@ -94,6 +94,7 @@ static class RenderCommand
                 ToTimeSeconds = args.TryGetOption("--to", out var toOpt) ? ParseTimeOption(toOpt) : null,
                 OnlySceneName = args.TryGetOption("--scene", out var sceneOpt) ? sceneOpt : null,
                 Draft = args.Has("--draft"),
+                SlideRenderer = Stagecraft.Slides.Rendering.SlideCompositor.RenderSlideDirective,
             };
 
             var compositor = new FrameCompositor(manifest, events, frameSource, settings);

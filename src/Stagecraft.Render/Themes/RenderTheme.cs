@@ -57,6 +57,18 @@ public sealed record RenderTheme
     [JsonPropertyName("keycastFg")]
     public string KeycastFg { get; init; } = "#f4f6fb";
 
+    [JsonIgnore]
+    public string Surface => KeycastBg;
+
+    [JsonIgnore]
+    public string Accent2 => Accent;
+
+    [JsonIgnore]
+    public string Ok => Success;
+
+    [JsonIgnore]
+    public string FontBody => FontUi;
+
     public static SKColor ParseColor(string hex, byte? alphaOverride = null)
     {
         if (string.IsNullOrWhiteSpace(hex)) return SKColors.White;
