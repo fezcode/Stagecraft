@@ -9,6 +9,16 @@ namespace Stagecraft.Timeline.Tests;
 public class EventLogSerializationTests
 {
     [Fact]
+    public void Reader_accepts_type_anywhere_in_the_object()
+    {
+        var events = EventLogReader.ReadLines(new StringReader("{\"t\":1.5,\"message\":\"hi\",\"type\":\"log\"}\n")).ToList();
+
+        var log = Assert.IsType<LogEvent>(Assert.Single(events));
+        Assert.Equal("hi", log.Message);
+        Assert.Equal(1.5, log.T);
+    }
+
+    [Fact]
     public void Event_log_round_trips_all_22_event_types_through_jsonl()
     {
         var args = new Dictionary<string, JsonElement>
