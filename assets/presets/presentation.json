@@ -1,0 +1,13 @@
+{
+  "name": "presentation",
+  "description": "Presenter dot with halo, spotlight on clicks, big captions, dip-to-black transitions",
+  "theme": "daylight",
+  "background": { "kind": "linear", "colors": ["#e0e7ff", "#f8fafc"], "angle": 160, "noise": 0.015 },
+  "frame": { "paddingPercent": 5, "radius": 16, "shadow": "soft", "border": true },
+  "cursor": { "style": "dot", "size": 1.2, "tilt": "off", "ripple": true, "autoCursor": false, "handOnHover": false },
+  "camera": { "autoZoom": false },
+  "keycast": { "enabled": true, "style": "pill", "position": "bottom", "showMouse": true },
+  "captions": { "scale": 1.35 },
+  "transition": { "name": "dip-to-black", "seconds": 0.5 },
+  "effects": { "spotlightOnClicks": true }
+}

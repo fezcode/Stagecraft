@@ -11,5 +11,13 @@
   <ItemGroup>
     <!-- Bundled OFL fonts: every project that references Render gets them next to its executable. -->
     <None Include="..\..\assets\fonts\*.*" Link="assets\fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Themes, presets and cursors: copied next to the executable (users may edit or add files there) and embedded,
+         so the built-ins always exist even when the files are missing. -->
+    <None Include="..\..\assets\themes\*.json" Link="assets\themes\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\assets\presets\*.json" Link="assets\presets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\assets\cursors\*.svg" Link="assets\cursors\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="..\..\assets\themes\*.json" LogicalName="themes/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\assets\presets\*.json" LogicalName="presets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\assets\cursors\*.svg" LogicalName="cursors/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

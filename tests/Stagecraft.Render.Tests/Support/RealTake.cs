@@ -19,8 +19,9 @@ public static class RealTake
     /// <summary>Capture bounds of every generated take: a 960×600 window at screen (100, 100).</summary>
     public static readonly PixelRect CaptureBounds = new(100, 100, 960, 600);
 
-    public static IReadOnlyList<TakeEvent> Run(string script, Action<FakeTargetResolver, FakeClock>? setup = null)
+    public static IReadOnlyList<TakeEvent> Run(string script, Action<FakeTargetResolver, FakeClock>? setup = null, PixelRect? capture = null)
     {
+        var bounds = capture ?? CaptureBounds;
         ArgumentNullException.ThrowIfNull(script);
         var fs = new InMemoryFileSystem(new Dictionary<string, string> { ["demo.stage"] = script });
         var check = StageChecker.Check(StageParser.Parse(script, "demo.stage"), fs);
@@ -34,9 +35,9 @@ public static class RealTake
         clock.Start();
         var resolver = new FakeTargetResolver();
         setup?.Invoke(resolver, clock);
-        var windows = new FakeWindowController { DefaultBounds = CaptureBounds };
+        var windows = new FakeWindowController { DefaultBounds = bounds };
         var ctx = new RunnerExecutionContext(check.Script, clock, new FakeInputDriver(clock), resolver,
-            windows, new FakeConditionProbe(), new FakeShellRunner(), captureBounds: CaptureBounds);
+            windows, new FakeConditionProbe(), new FakeShellRunner(), captureBounds: bounds);
 
         new Scheduler(ctx).RunPlanAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
         return [.. ctx.Events.OrderBy(e => e.T)];

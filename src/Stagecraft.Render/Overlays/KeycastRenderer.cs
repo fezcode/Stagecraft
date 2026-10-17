@@ -1,154 +1,207 @@
-using System.Text.Json;
 using SkiaSharp;
+using Stagecraft.Render.Text;
 using Stagecraft.Render.Themes;
-using Stagecraft.Timeline.Events;
 
 namespace Stagecraft.Render.Overlays;
 
 /// <summary>
-/// Renders keycast pills/bars/minimal overlays and mouse-cast badges from <c>key.down/up</c>, <c>text.typed</c>,
-/// and <c>pointer.down/up</c> events (spec 03 §6).
+/// Draws the keycast (spec 03 §6) in three genuinely different styles — <c>pill</c> (key chips in a dark capsule),
+/// <c>bar</c> (one wide bar "Ctrl + Shift + P"), <c>minimal</c> (small shadowed text in the corner) — at the bottom,
+/// top or next to the cursor, with a 160 ms rise-and-fade entrance and crossfade on replacement.
 /// </summary>
 public static class KeycastRenderer
 {
-    public static void Draw(
-        SKCanvas canvas,
-        int canvasWidth,
-        int canvasHeight,
-        double sourceTime,
-        IReadOnlyList<TakeEvent> events,
-        string style,
-        RenderTheme theme)
+    public static void Draw(ScreenContext ctx, KeycastTrack track, double t)
     {
-        ArgumentNullException.ThrowIfNull(canvas);
-        ArgumentNullException.ThrowIfNull(events);
-        ArgumentNullException.ThrowIfNull(theme);
-
-        if (string.Equals(style, "off", StringComparison.OrdinalIgnoreCase)) return;
-
-        // Check if keycast was disabled by directive
-        var lastKeycastDir = events
-            .OfType<DirectiveEvent>()
-            .Where(d => d.Name == "keycast" && d.T <= sourceTime)
-            .OrderBy(d => d.T)
-            .LastOrDefault();
-        if (lastKeycastDir is not null &&
-            lastKeycastDir.Args.TryGetValue("enabled", out var en) &&
-            en.ValueKind == JsonValueKind.False)
+        ArgumentNullException.ThrowIfNull(ctx);
+        ArgumentNullException.ThrowIfNull(track);
+        var visible = track.VisibleAt(t).ToList();
+        if (visible.Count == 0) return;
+        var u = ctx.Unit;
+        var lane = 0f;
+        var topLane = 0f;
+        foreach (var (entry, opacity, rise) in visible)
         {
+            var size = Measure(entry, t, u);
+            var style = entry.Style;
+            float x, y;
+            var lift = (float)((1 - rise) * 14 * u);
+            if (style.Style == "minimal")
+            {
+                x = ctx.Width - 36 * u - size.Width;
+                y = ctx.Height - ctx.BottomInset - 30 * u - size.Height + lift;
+            }
+            else if (style.Position == "top")
+            {
+                x = (ctx.Width - size.Width) / 2;
+                y = ctx.TopInset + 34 * u - lift;
+            }
+            else if (style.Position == "cursor" && ctx.Cursor is { } c)
+            {
+                x = Math.Clamp(c.X + 28 * u, 16 * u, ctx.Width - size.Width - 16 * u);
+                y = Math.Clamp(c.Y + 34 * u + lift, 16 * u, ctx.Height - size.Height - 16 * u);
+            }
+            else
+            {
+                x = (ctx.Width - size.Width) / 2;
+                y = ctx.Height - ctx.BottomInset - 34 * u - size.Height + lift;
+            }
+            var rect = SKRect.Create(x, y, size.Width, size.Height);
+            DrawEntry(ctx, entry, t, rect, (float)opacity, u);
+            ctx.Occupied.Add(rect);
+            if (style.Position == "top" && style.Style != "minimal") topLane = Math.Max(topLane, (float)((size.Height + 34 * u) * opacity));
+            else if (style.Position != "cursor" || style.Style == "minimal") lane = Math.Max(lane, (float)((size.Height + 30 * u) * opacity));
+        }
+        ctx.BottomInset += lane;
+        ctx.TopInset += topLane;
+    }
+
+    static SKSize Measure(KeycastEntry e, double t, float u)
+    {
+        switch (e.Style.Style)
+        {
+            case "minimal":
+            {
+                using var font = TextKit.Font(FontRole.Ui, 600, 24 * u);
+                return new SKSize(TextKit.Width(Text(e, t), font) + (e.Kind == KeycastKind.Mouse ? 26 * u : 0), 30 * u);
+            }
+            case "bar":
+            {
+                using var font = TextKit.Font(FontRole.Ui, 600, 30 * u);
+                var w = TextKit.Width(Text(e, t), font) + 64 * u + (e.Kind == KeycastKind.Mouse ? 34 * u : 0);
+                return new SKSize(Math.Max(300 * u, w), 66 * u);
+            }
+            default:
+            {
+                using var font = Font(e, u);
+                float inner;
+                if (e.Kind == KeycastKind.Chord)
+                {
+                    inner = e.Keys.Sum(k => Math.Max(46 * u, TextKit.Width(k, font) + 32 * u)) + (e.Keys.Count - 1) * 8 * u;
+                }
+                else
+                {
+                    inner = TextKit.Width(Text(e, t), font) + 36 * u + (e.Kind == KeycastKind.Mouse ? 30 * u : 0);
+                }
+                return new SKSize(Math.Max(inner + 20 * u, 72 * u), 72 * u);
+            }
+        }
+    }
+
+    static SKFont Font(KeycastEntry e, float u) =>
+        e.Kind == KeycastKind.Typed ? TextKit.Font(FontRole.Mono, 500, 30 * u) : TextKit.Font(FontRole.Ui, 600, 28 * u);
+
+    static string Text(KeycastEntry e, double t) =>
+        e.Kind == KeycastKind.Chord && e.Style.Style == "bar" ? string.Join("  +  ", e.Keys) : e.TextAt(t);
+
+    static void DrawEntry(ScreenContext ctx, KeycastEntry e, double t, SKRect rect, float opacity, float u)
+    {
+        var canvas = ctx.Canvas;
+        var theme = ctx.Theme;
+        var fg = RenderTheme.ParseColor(theme.KeycastFg);
+        var bg = RenderTheme.ParseColor(theme.KeycastBg);
+        switch (e.Style.Style)
+        {
+            case "minimal":
+            {
+                using var font = TextKit.Font(FontRole.Ui, 600, 24 * u);
+                var x = rect.Left;
+                if (e.Kind == KeycastKind.Mouse)
+                {
+                    MouseGlyph(canvas, new SKRect(x, rect.Top + 4 * u, x + 16 * u, rect.Top + 26 * u), e.Button, fg, theme, opacity);
+                    x += 26 * u;
+                }
+                using var shadow = new SKPaint { IsAntialias = true, Color = new SKColor(0, 0, 0, (byte)(170 * opacity)), MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3 * u) };
+                var baseline = TextKit.CenteredBaseline(font, rect.Top, rect.Height);
+                canvas.DrawText(Text(e, t), x, baseline + 1.5f * u, SKTextAlign.Left, font, shadow);
+                TextKit.Draw(canvas, Text(e, t), x, baseline, font, SKColors.White.WithAlpha((byte)(240 * opacity)));
+                return;
+            }
+            case "bar":
+            {
+                var shape = new SKRoundRect(rect, 16 * u);
+                Panels.Glass(canvas, shape, theme, u, opacity, theme.CaptionGlassBlur, ctx.Surface);
+                using var accentBar = new SKPaint { IsAntialias = true, Color = theme.ResolveColor("accent").WithAlpha((byte)(255 * opacity)) };
+                canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(rect.Left + 14 * u, rect.Bottom - 7 * u, rect.Width - 28 * u, 3 * u), 1.5f * u), accentBar);
+                using var font = TextKit.Font(FontRole.Ui, 600, 30 * u);
+                var text = Text(e, t);
+                var textW = TextKit.Width(text, font) + (e.Kind == KeycastKind.Mouse ? 34 * u : 0);
+                var x = rect.MidX - textW / 2;
+                if (e.Kind == KeycastKind.Mouse)
+                {
+                    MouseGlyph(canvas, new SKRect(x, rect.MidY - 13 * u, x + 18 * u, rect.MidY + 13 * u), e.Button, fg, theme, opacity);
+                    x += 34 * u;
+                }
+                TextKit.Draw(canvas, text, x, TextKit.CenteredBaseline(font, rect.Top, rect.Height - 4 * u), font, fg.WithAlpha((byte)(fg.Alpha * opacity)));
+                return;
+            }
+            default:
+                DrawPill(canvas, e, t, rect, theme, fg, bg, opacity, u);
+                return;
+        }
+    }
+
+    static void DrawPill(SKCanvas canvas, KeycastEntry e, double t, SKRect rect, RenderTheme theme, SKColor fg, SKColor bg, float opacity, float u)
+    {
+        var capsule = new SKRoundRect(rect, rect.Height / 2);
+        Panels.Shadow(canvas, capsule, u, opacity);
+        using (var body = new SKPaint { IsAntialias = true, Color = bg.WithAlpha((byte)(bg.Alpha * opacity)) })
+        {
+            canvas.DrawRoundRect(capsule, body);
+        }
+        using (var rim = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = Math.Max(1, u), Color = fg.WithAlpha((byte)(36 * opacity)) })
+        {
+            canvas.DrawRoundRect(capsule, rim);
+        }
+        using var font = Font(e, u);
+        if (e.Kind == KeycastKind.Chord)
+        {
+            var chipFill = Panels.Lighten(bg.WithAlpha(255), theme.IsLight ? -0.04f : 0.09f);
+            var x = rect.Left + 10 * u;
+            foreach (var key in e.Keys)
+            {
+                var w = Math.Max(46 * u, TextKit.Width(key, font) + 32 * u);
+                var chip = new SKRoundRect(SKRect.Create(x, rect.Top + 10 * u, w, rect.Height - 20 * u), 12 * u);
+                Panels.KeyChip(canvas, chip, chipFill, fg.WithAlpha(46), u, opacity);
+                TextKit.Draw(canvas, key, chip.Rect.MidX, TextKit.CenteredBaseline(font, chip.Rect.Top, chip.Rect.Height), font,
+                    fg.WithAlpha((byte)(fg.Alpha * opacity)), SKTextAlign.Center);
+                x += w + 8 * u;
+            }
             return;
         }
 
-        var showMouse = lastKeycastDir is not null &&
-                        lastKeycastDir.Args.TryGetValue("show-mouse", out var sm) &&
-                        sm.ValueKind == JsonValueKind.True;
-
-        var (label, age, totalWindow) = FindActiveDisplay(events, sourceTime, showMouse);
-        if (string.IsNullOrEmpty(label)) return;
-
-        // Rise + fade 160 ms entrance/exit (spec 03 §6)
-        var alphaFactor = 1.0;
-        var yOffset = 0.0f;
-        if (age < 0.160)
+        var text = e.TextAt(t);
+        var tx = rect.Left + 28 * u;
+        if (e.Kind == KeycastKind.Mouse)
         {
-            var p = age / 0.160;
-            alphaFactor = p;
-            yOffset = (float)((1.0 - p) * 10.0);
+            MouseGlyph(canvas, new SKRect(tx, rect.MidY - 14 * u, tx + 19 * u, rect.MidY + 14 * u), e.Button, fg, theme, opacity);
+            tx += 30 * u;
         }
-        else if (totalWindow - age < 0.160)
+        var baseline = TextKit.CenteredBaseline(font, rect.Top, rect.Height);
+        TextKit.Draw(canvas, text, tx, baseline, font, fg.WithAlpha((byte)(fg.Alpha * opacity)));
+        if (e.Kind == KeycastKind.Typed && !e.Secret && t - e.Typed[^1].T < KeycastTrack.Linger - 0.2)
         {
-            var p = Math.Max(0.0, (totalWindow - age) / 0.160);
-            alphaFactor = p;
+            // A caret right after the text while typing goes on.
+            var cx = tx + TextKit.Width(text, font) + 3 * u;
+            using var caret = new SKPaint { IsAntialias = true, Color = theme.ResolveColor("accent").WithAlpha((byte)(230 * opacity)) };
+            canvas.DrawRoundRect(new SKRoundRect(SKRect.Create(cx, rect.MidY - 15 * u, 3 * u, 30 * u), 1.5f * u), caret);
         }
-
-        var alpha = (byte)Math.Clamp((int)(alphaFactor * 240), 0, 255);
-        if (alpha < 5) return;
-
-        using var typeface = SKTypeface.FromFamilyName(theme.FontMono, SKFontStyle.Bold);
-        using var font = new SKFont(typeface, style == "minimal" ? 15f : 18f);
-        var textWidth = font.MeasureText(label);
-
-        var padX = 18f;
-        var boxW = textWidth + padX * 2f;
-        var boxH = (style == "minimal" ? 28f : 38f);
-
-        float boxX;
-        float boxY;
-        if (string.Equals(style, "minimal", StringComparison.OrdinalIgnoreCase))
-        {
-            boxX = canvasWidth - boxW - 24f;
-            boxY = canvasHeight - boxH - 24f + yOffset;
-        }
-        else
-        {
-            boxX = (canvasWidth - boxW) * 0.5f;
-            boxY = canvasHeight - boxH - 36f + yOffset;
-        }
-
-        var rect = new SKRect(boxX, boxY, boxX + boxW, boxY + boxH);
-        var bg = RenderTheme.ParseColor(theme.KeycastBg, alpha);
-        var fg = RenderTheme.ParseColor(theme.KeycastFg, alpha);
-        var accent = RenderTheme.ParseColor(theme.Accent, (byte)(alpha * 0.85f));
-
-        using var bgPaint = new SKPaint { Color = bg, IsAntialias = true, Style = SKPaintStyle.Fill };
-        using var borderPaint = new SKPaint { Color = accent, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f };
-        using var textPaint = new SKPaint { Color = fg, IsAntialias = true };
-
-        canvas.DrawRoundRect(rect, 10f, 10f, bgPaint);
-        canvas.DrawRoundRect(rect, 10f, 10f, borderPaint);
-        canvas.DrawText(label, boxX + padX, boxY + boxH * 0.68f, SKTextAlign.Left, font, textPaint);
     }
 
-    public static (string? Label, double Age, double Window) FindActiveDisplay(
-        IReadOnlyList<TakeEvent> events,
-        double t,
-        bool showMouse)
+    /// <summary>A tiny mouse with the pressed button lit in the accent colour.</summary>
+    static void MouseGlyph(SKCanvas canvas, SKRect r, string? button, SKColor fg, RenderTheme theme, float opacity)
     {
-        const double holdWindow = 1.2; // cleared 1.2 s after last key (spec 03 §6)
-
-        // 1. Growing typed text string (or secret •••)
-        var typed = events.OfType<TextTypedEvent>()
-            .Where(e => t >= e.T && t <= e.T + holdWindow)
-            .OrderBy(e => e.T)
-            .LastOrDefault();
-        if (typed is not null)
-        {
-            var rawDisplay = !string.IsNullOrEmpty(typed.Display) ? typed.Display : typed.Text;
-            var elapsed = t - typed.T;
-            var charsToShow = Math.Clamp((int)Math.Ceiling((elapsed / 0.35) * rawDisplay.Length), 1, rawDisplay.Length);
-            return (rawDisplay[..charsToShow], elapsed, holdWindow);
-        }
-
-        // 2. Key down chords
-        var keyDown = events.OfType<KeyDownEvent>()
-            .Where(e => t >= e.T && t <= e.T + holdWindow)
-            .OrderBy(e => e.T)
-            .LastOrDefault();
-        if (keyDown is not null)
-        {
-            var display = !string.IsNullOrEmpty(keyDown.Display) ? keyDown.Display : keyDown.Key;
-            return (display, t - keyDown.T, holdWindow);
-        }
-
-        // 3. Optional mouse cast
-        if (showMouse)
-        {
-            var down = events.OfType<PointerDownEvent>()
-                .Where(e => t >= e.T && t <= e.T + 0.8)
-                .OrderBy(e => e.T)
-                .LastOrDefault();
-            if (down is not null)
-            {
-                var btnLabel = down.Button.ToLowerInvariant() switch
-                {
-                    "right" => "Right-click",
-                    "middle" => "Middle-click",
-                    _ => "Click",
-                };
-                return (btnLabel, t - down.T, 0.8);
-            }
-        }
-
-        return (null, 0, holdWindow);
+        using var outline = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = Math.Max(1.2f, r.Width * 0.1f), Color = fg.WithAlpha((byte)(220 * opacity)) };
+        var body = new SKRoundRect(r, r.Width / 2);
+        using var lit = new SKPaint { IsAntialias = true, Color = theme.ResolveColor("accent").WithAlpha((byte)(255 * opacity)) };
+        canvas.Save();
+        canvas.ClipRoundRect(body, antialias: true);
+        var half = r.MidX;
+        var top = SKRect.Create(button == "right" ? half : r.Left, r.Top, button == "middle" ? 0 : r.Width / 2, r.Height * 0.45f);
+        if (button == "middle") top = SKRect.Create(r.MidX - r.Width * 0.12f, r.Top + r.Height * 0.12f, r.Width * 0.24f, r.Height * 0.28f);
+        canvas.DrawRect(top, lit);
+        canvas.Restore();
+        canvas.DrawRoundRect(body, outline);
+        canvas.DrawLine(r.MidX, r.Top, r.MidX, r.Top + r.Height * 0.45f, outline);
     }
 }

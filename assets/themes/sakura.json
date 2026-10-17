@@ -1,0 +1,19 @@
+{
+  "name": "sakura",
+  "accent": "#ec4899",
+  "accent2": "#f9a8d4",
+  "ink": "#fdf2f8",
+  "paper": "#1f121c",
+  "surface": "#2d1a29",
+  "muted": "#f0abcf",
+  "danger": "#fb7185",
+  "success": "#34d399",
+  "fontUi": "Inter",
+  "fontDisplay": "Inter",
+  "fontMono": "JetBrains Mono",
+  "cornerRadius": 16,
+  "shadowBlur": 28,
+  "captionGlassBlur": 18,
+  "keycastBg": "#2d1a29e6",
+  "keycastFg": "#fdf2f8"
+}

@@ -6,9 +6,10 @@ using SkiaSharp;
 namespace Stagecraft.Render.Themes;
 
 /// <summary>
-/// Render and slide theme tokens (spec 03 §9, spec 04 §6):
-/// <c>accent</c>, <c>ink</c>, <c>paper</c>, <c>muted</c>, <c>danger</c>, <c>success</c>, fonts (<c>ui</c>, <c>display</c>, <c>mono</c>),
-/// corner radii, shadow presets, caption glass blur, and keycast colors.
+/// Render and slide theme tokens (spec 03 §9, spec 04 §6), loaded from <c>assets/themes/*.json</c>:
+/// colours (<c>accent</c>, <c>accent2</c>, <c>ink</c>, <c>paper</c>, <c>surface</c>, <c>muted</c>, <c>danger</c>,
+/// <c>success</c>), font roles, corner radius, shadow blur, caption glass blur and keycast colours. Text is always
+/// drawn with the bundled fonts (<see cref="Text.FontLibrary"/>); the font fields only name those families.
 /// </summary>
 public sealed record RenderTheme
 {
@@ -18,11 +19,17 @@ public sealed record RenderTheme
     [JsonPropertyName("accent")]
     public string Accent { get; init; } = "#7c5cff";
 
+    [JsonPropertyName("accent2")]
+    public string Accent2 { get; init; } = "#22d3ee";
+
     [JsonPropertyName("ink")]
     public string Ink { get; init; } = "#f4f6fb";
 
     [JsonPropertyName("paper")]
     public string Paper { get; init; } = "#11131a";
+
+    [JsonPropertyName("surface")]
+    public string Surface { get; init; } = "#1a1d29";
 
     [JsonPropertyName("muted")]
     public string Muted { get; init; } = "#8b92a8";
@@ -33,14 +40,17 @@ public sealed record RenderTheme
     [JsonPropertyName("success")]
     public string Success { get; init; } = "#22c55e";
 
+    /// <summary>Family of the UI role (bundled Inter).</summary>
     [JsonPropertyName("fontUi")]
-    public string FontUi { get; init; } = "Segoe UI";
+    public string FontUi { get; init; } = "Inter";
 
+    /// <summary>Family of the display role (bundled Inter, heavy cuts).</summary>
     [JsonPropertyName("fontDisplay")]
-    public string FontDisplay { get; init; } = "Segoe UI Semibold";
+    public string FontDisplay { get; init; } = "Inter";
 
+    /// <summary>Family of the mono role (bundled JetBrains Mono).</summary>
     [JsonPropertyName("fontMono")]
-    public string FontMono { get; init; } = "Cascadia Mono";
+    public string FontMono { get; init; } = "JetBrains Mono";
 
     [JsonPropertyName("cornerRadius")]
     public float CornerRadius { get; init; } = 14f;
@@ -49,19 +59,13 @@ public sealed record RenderTheme
     public float ShadowBlur { get; init; } = 28f;
 
     [JsonPropertyName("captionGlassBlur")]
-    public float CaptionGlassBlur { get; init; } = 14f;
+    public float CaptionGlassBlur { get; init; } = 18f;
 
     [JsonPropertyName("keycastBg")]
-    public string KeycastBg { get; init; } = "#1c1f2b";
+    public string KeycastBg { get; init; } = "#14161fe6";
 
     [JsonPropertyName("keycastFg")]
     public string KeycastFg { get; init; } = "#f4f6fb";
-
-    [JsonIgnore]
-    public string Surface => KeycastBg;
-
-    [JsonIgnore]
-    public string Accent2 => Accent;
 
     [JsonIgnore]
     public string Ok => Success;
@@ -69,110 +73,155 @@ public sealed record RenderTheme
     [JsonIgnore]
     public string FontBody => FontUi;
 
+    /// <summary>True when the paper is light (text and glass are tuned for it).</summary>
+    [JsonIgnore]
+    public bool IsLight
+    {
+        get
+        {
+            var c = ParseColor(Paper);
+            return (0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue) > 140;
+        }
+    }
+
+    static readonly JsonSerializerOptions Json = new() { ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+    /// <summary>The bundled themes (midnight, daylight, mono, sakura, phosphor).</summary>
+    public static IReadOnlyDictionary<string, RenderTheme> BuiltIn { get; } = LoadBuiltIns();
+
+    static Dictionary<string, RenderTheme> LoadBuiltIns()
+    {
+        var all = new Dictionary<string, RenderTheme>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in RenderAssets.Names("themes", ".json"))
+        {
+            if (RenderAssets.ReadText("themes", name, ".json") is { } text && Parse(text, name) is { } theme) all[theme.Name] = theme;
+        }
+        return all;
+    }
+
+    static RenderTheme? Parse(string json, string source)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<RenderTheme>(json, Json);
+        }
+        catch (JsonException ex)
+        {
+            throw new RenderException(RenderErrorKind.Settings, $"Theme '{source}' is not valid JSON: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>Lenient lookup (unknown names give <c>midnight</c>); used by callers that cannot fail, like slide previews.</summary>
+    public static RenderTheme Resolve(string? nameOrPath)
+    {
+        if (string.IsNullOrWhiteSpace(nameOrPath)) return BuiltIn["midnight"];
+        try
+        {
+            return Load(nameOrPath);
+        }
+        catch (RenderException)
+        {
+            return BuiltIn["midnight"];
+        }
+    }
+
+    /// <summary>Strict lookup by name (project <c>themes/</c> folders first) or JSON file path; unknown names are an error.</summary>
+    public static RenderTheme Load(string nameOrPath, IEnumerable<string>? projectDirs = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nameOrPath);
+        var name = nameOrPath.Trim();
+        if (name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && File.Exists(name))
+        {
+            return Parse(File.ReadAllText(name), name) ?? throw Unknown(name, projectDirs);
+        }
+        if (RenderAssets.FindFile("themes", name, ".json", projectDirs) is { } file) return Parse(File.ReadAllText(file), file) ?? throw Unknown(name, projectDirs);
+        if (BuiltIn.TryGetValue(name, out var builtIn)) return builtIn;
+        throw Unknown(name, projectDirs);
+    }
+
+    static RenderException Unknown(string name, IEnumerable<string>? dirs) =>
+        new(RenderErrorKind.Settings, $"Unknown theme '{name}'. Available: {string.Join(", ", RenderAssets.Names("themes", ".json", dirs))}");
+
+    /// <summary>A copy with <c>set theme.&lt;token&gt; &lt;colour&gt;</c> overrides applied (token names as in the language).</summary>
+    public RenderTheme WithOverrides(IReadOnlyDictionary<string, string> tokens)
+    {
+        ArgumentNullException.ThrowIfNull(tokens);
+        var t = this;
+        foreach (var (token, value) in tokens)
+        {
+            var hex = ResolveColor(value).ToHex();
+            t = token switch
+            {
+                "accent" => t with { Accent = hex },
+                "accent2" => t with { Accent2 = hex },
+                "ink" => t with { Ink = hex },
+                "paper" => t with { Paper = hex },
+                "surface" => t with { Surface = hex },
+                "muted" => t with { Muted = hex },
+                "danger" => t with { Danger = hex },
+                "success" => t with { Success = hex },
+                _ => t,
+            };
+        }
+        return t;
+    }
+
+    /// <summary>A colour value as the language writes it: <c>#rrggbb[aa]</c>, a theme token (<c>accent</c>), <c>rgb(…)</c> or <c>hsl(…)</c>.</summary>
+    public SKColor ResolveColor(string? value, SKColor? fallback = null)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return fallback ?? ParseColor(Accent);
+        var v = value.Trim();
+        return v switch
+        {
+            "accent" => ParseColor(Accent),
+            "accent2" => ParseColor(Accent2),
+            "ink" => ParseColor(Ink),
+            "paper" => ParseColor(Paper),
+            "surface" => ParseColor(Surface),
+            "muted" => ParseColor(Muted),
+            "danger" => ParseColor(Danger),
+            "success" => ParseColor(Success),
+            _ when v.StartsWith("rgb", StringComparison.OrdinalIgnoreCase) => ParseFunction(v, hsl: false) ?? fallback ?? SKColors.White,
+            _ when v.StartsWith("hsl", StringComparison.OrdinalIgnoreCase) => ParseFunction(v, hsl: true) ?? fallback ?? SKColors.White,
+            _ => ParseColor(v),
+        };
+    }
+
+    static SKColor? ParseFunction(string v, bool hsl)
+    {
+        var open = v.IndexOf('(', StringComparison.Ordinal);
+        var close = v.LastIndexOf(')');
+        if (open < 0 || close <= open) return null;
+        var parts = v[(open + 1)..close].Split([',', ' ', '/'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => double.TryParse(p.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : double.NaN)
+            .ToArray();
+        if (parts.Length < 3 || parts.Take(3).Any(double.IsNaN)) return null;
+        var alpha = parts.Length > 3 && !double.IsNaN(parts[3]) ? (byte)Math.Clamp(parts[3] <= 1 ? parts[3] * 255 : parts[3], 0, 255) : (byte)255;
+        if (!hsl) return new SKColor((byte)Math.Clamp(parts[0], 0, 255), (byte)Math.Clamp(parts[1], 0, 255), (byte)Math.Clamp(parts[2], 0, 255), alpha);
+        return SKColor.FromHsl((float)parts[0], (float)parts[1], (float)parts[2], alpha);
+    }
+
     public static SKColor ParseColor(string hex, byte? alphaOverride = null)
     {
         if (string.IsNullOrWhiteSpace(hex)) return SKColors.White;
         var s = hex.Trim().TrimStart('#');
         if (s.Length == 6 && uint.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb))
         {
-            var r = (byte)((rgb >> 16) & 0xFF);
-            var g = (byte)((rgb >> 8) & 0xFF);
-            var b = (byte)(rgb & 0xFF);
-            return new SKColor(r, g, b, alphaOverride ?? 255);
+            return new SKColor((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, alphaOverride ?? 255);
         }
         if (s.Length == 8 && uint.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgba))
         {
-            var r = (byte)((rgba >> 24) & 0xFF);
-            var g = (byte)((rgba >> 16) & 0xFF);
-            var b = (byte)((rgba >> 8) & 0xFF);
-            var a = alphaOverride ?? (byte)(rgba & 0xFF);
-            return new SKColor(r, g, b, a);
+            return new SKColor((byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8), alphaOverride ?? (byte)rgba);
         }
         return SKColor.TryParse(hex, out var parsed)
             ? (alphaOverride is { } ao ? parsed.WithAlpha(ao) : parsed)
             : SKColors.White;
     }
+}
 
-    public static readonly IReadOnlyDictionary<string, RenderTheme> BuiltIn =
-        new Dictionary<string, RenderTheme>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["midnight"] = new RenderTheme
-            {
-                Name = "midnight",
-                Accent = "#7c5cff",
-                Ink = "#f4f6fb",
-                Paper = "#0e1017",
-                Muted = "#8b92a8",
-                Danger = "#ef4444",
-                Success = "#22c55e",
-                KeycastBg = "#1c1f2b",
-                KeycastFg = "#f4f6fb",
-            },
-            ["daylight"] = new RenderTheme
-            {
-                Name = "daylight",
-                Accent = "#4f46e5",
-                Ink = "#111827",
-                Paper = "#f8fafc",
-                Muted = "#64748b",
-                Danger = "#dc2626",
-                Success = "#16a34a",
-                KeycastBg = "#ffffff",
-                KeycastFg = "#111827",
-            },
-            ["mono"] = new RenderTheme
-            {
-                Name = "mono",
-                Accent = "#e5e7eb",
-                Ink = "#fafafa",
-                Paper = "#09090b",
-                Muted = "#71717a",
-                Danger = "#f87171",
-                Success = "#a1a1aa",
-                KeycastBg = "#18181b",
-                KeycastFg = "#fafafa",
-            },
-            ["sakura"] = new RenderTheme
-            {
-                Name = "sakura",
-                Accent = "#ec4899",
-                Ink = "#fdf2f8",
-                Paper = "#1f121c",
-                Muted = "#f472b6",
-                Danger = "#fb7185",
-                Success = "#34d399",
-                KeycastBg = "#331c2e",
-                KeycastFg = "#fdf2f8",
-            },
-            ["phosphor"] = new RenderTheme
-            {
-                Name = "phosphor",
-                Accent = "#10b981",
-                Ink = "#ecfdf5",
-                Paper = "#05140f",
-                Muted = "#6ee7b7",
-                Danger = "#f43f5e",
-                Success = "#34d399",
-                KeycastBg = "#0b291f",
-                KeycastFg = "#ecfdf5",
-            },
-        };
-
-    public static RenderTheme Resolve(string? nameOrPath)
-    {
-        if (string.IsNullOrWhiteSpace(nameOrPath))
-        {
-            return BuiltIn["midnight"];
-        }
-        if (BuiltIn.TryGetValue(nameOrPath.Trim(), out var theme))
-        {
-            return theme;
-        }
-        if (File.Exists(nameOrPath))
-        {
-            var loaded = JsonSerializer.Deserialize<RenderTheme>(File.ReadAllText(nameOrPath));
-            if (loaded is not null) return loaded;
-        }
-        return BuiltIn["midnight"];
-    }
+internal static class ColorHex
+{
+    public static string ToHex(this SKColor c) => c.Alpha == 255
+        ? string.Create(CultureInfo.InvariantCulture, $"#{c.Red:x2}{c.Green:x2}{c.Blue:x2}")
+        : string.Create(CultureInfo.InvariantCulture, $"#{c.Red:x2}{c.Green:x2}{c.Blue:x2}{c.Alpha:x2}");
 }

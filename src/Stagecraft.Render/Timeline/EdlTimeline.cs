@@ -1,4 +1,5 @@
-using System.Text.Json;
+using Stagecraft.Render.Directives;
+using Stagecraft.Render.Timing;
 using Stagecraft.Timeline.Events;
 
 namespace Stagecraft.Render.Timeline;
@@ -9,6 +10,7 @@ public enum EdlSegmentKind
     InsertedSlide,
 }
 
+/// <summary>A piece of the output: live footage (source range at a speed) or an inserted slide.</summary>
 public sealed record EdlSegment(
     EdlSegmentKind Kind,
     double OutputStart,
@@ -19,282 +21,283 @@ public sealed record EdlSegment(
     DirectiveEvent? SlideDirective = null,
     string? SceneName = null,
     string? TransitionInName = null,
-    double TransitionInDuration = 0.0);
+    double TransitionInDuration = 0.0)
+{
+    public int SceneIndex { get; init; } = -1;
+    public string? TransitionInColor { get; init; }
 
+    /// <summary>Source time shown at output time <paramref name="u"/> (live footage keeps playing past its end during an outgoing transition).</summary>
+    public double SourceAt(double u) => Kind == EdlSegmentKind.InsertedSlide ? SourceStart : SourceStart + (u - OutputStart) * SpeedMultiplier;
+}
 
+/// <summary>What to draw at an output time: one segment, or two during a transition (the outgoing one still live).</summary>
 public sealed record EdlSample(
     EdlSegment Segment,
     double SourceTimeSeconds,
     bool HideCursor,
     EdlSegment? IncomingTransitionFrom = null,
     string? TransitionKind = null,
-    double TransitionProgress = 0.0);
+    double TransitionProgress = 0.0)
+{
+    /// <summary>Source time of the outgoing segment during a transition.</summary>
+    public double FromSourceTimeSeconds { get; init; }
+
+    public string? TransitionColor { get; init; }
+}
 
 /// <summary>
-/// Edit Decision List (spec 03 §2): maps output render time <c>u</c> to source take time <c>t</c>,
-/// applying <c>cut</c>, <c>speed-ramp</c>, inserted <c>slide</c> blocks (which freeze source time and hide the cursor),
-/// scene transitions, and chapter marks.
+/// Edit decision list (spec 03 §2, spec 01 §4): maps output time to source time. Hidden scenes, <c>cut</c>s and the idle
+/// footage recorded while an inserted slide was shown are removed; <c>speed-ramp</c>s change the playback rate;
+/// inserted slides become their own segments; transitions overlap two segments, the outgoing one still playing.
+/// Chapters come from scenes (unless <c>chapter off</c>) and <c>chapter</c> directives, the first at 00:00.
 /// </summary>
 public sealed class EdlTimeline
 {
-    readonly List<EdlSegment> segments;
-    readonly List<ChapterMark> chapters;
+    readonly List<EdlSegment> segments = [];
+    readonly List<ChapterMark> chapters = [];
 
     public EdlTimeline(
-        IReadOnlyList<TakeEvent> events,
-        double rawTakeDuration,
-        string defaultTransition = "fade",
-        double defaultTransitionDuration = 0.0,
+        TakeIndex index,
+        TakeDirectives directives,
+        ScriptInfo? script,
+        string defaultTransition,
+        double defaultTransitionDuration,
         string? onlySceneName = null,
         double? trimFrom = null,
         double? trimTo = null)
     {
-        ArgumentNullException.ThrowIfNull(events);
-        (segments, chapters) = Build(events, Math.Max(0.1, rawTakeDuration), defaultTransition, defaultTransitionDuration, onlySceneName, trimFrom, trimTo);
-        TotalOutputDuration = segments.Count > 0 ? segments[^1].OutputEnd : Math.Max(0.1, rawTakeDuration);
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(directives);
+        script ??= ScriptInfo.Empty;
+        Build(index, directives, script, defaultTransition, defaultTransitionDuration, onlySceneName, trimFrom, trimTo);
+        TotalOutputDuration = segments.Count > 0 ? segments.Max(s => s.OutputEnd) : 0.1;
+        BuildChapters(index, directives, script);
+        PosterOutputTime = PickPoster(index, directives);
+    }
+
+    /// <summary>Compatibility constructor: reads directives from the events.</summary>
+    public EdlTimeline(IReadOnlyList<TakeEvent> events, double rawTakeDuration, string defaultTransition = "fade", double defaultTransitionDuration = 0.0,
+        string? onlySceneName = null, double? trimFrom = null, double? trimTo = null)
+        : this(new TakeIndex(events, rawTakeDuration), DirectiveReader.Read(events), null, defaultTransition, defaultTransitionDuration, onlySceneName, trimFrom, trimTo)
+    {
     }
 
     public IReadOnlyList<EdlSegment> Segments => segments;
     public IReadOnlyList<ChapterMark> Chapters => chapters;
     public double TotalOutputDuration { get; }
 
+    /// <summary>The <c>beat "poster"</c> frame, or the middle of the first visible scene.</summary>
+    public double PosterOutputTime { get; }
+
+    void Build(TakeIndex index, TakeDirectives d, ScriptInfo script, string defTransition, double defSeconds, string? onlyScene, double? from, double? to)
+    {
+        var start = Math.Max(0, from ?? 0);
+        var end = Math.Min(index.Duration, to ?? index.Duration);
+        if (!string.IsNullOrWhiteSpace(onlyScene))
+        {
+            var scene = index.Scenes.FirstOrDefault(s => string.Equals(s.Name, onlyScene, StringComparison.OrdinalIgnoreCase))
+                        ?? throw new RenderException(RenderErrorKind.Settings,
+                            $"No scene named '{onlyScene}'. Scenes: {string.Join(", ", index.Scenes.Select(s => s.Name))}");
+            start = Math.Max(start, scene.Start);
+            end = Math.Min(end, scene.End);
+        }
+        if (end <= start) throw new RenderException(RenderErrorKind.Settings, $"Nothing to render between {start:0.###} s and {end:0.###} s");
+
+        // 1. Removed source ranges: hidden scenes, cuts, and the wait while each inserted slide was on screen.
+        var removed = new List<(double S, double E)>();
+        removed.AddRange(index.Scenes.Where(s => s.Hidden).Select(s => (s.Start, s.End)));
+        removed.AddRange(d.Cuts.Select(c => (c.T, c.T + c.Duration)));
+        var inserted = d.Slides.Where(s => !s.Over && s.T >= start - 1e-9 && s.T <= end + 1e-9).ToList();
+        removed.AddRange(inserted.Select(s => (s.T, s.T + s.Duration)));
+
+        // 2. Split points: scene starts, slides, speed-ramp edges.
+        var points = new SortedSet<double> { start, end };
+        void Add(double p)
+        {
+            if (p > start + 1e-6 && p < end - 1e-6) points.Add(p);
+        }
+        foreach (var s in index.Scenes) Add(s.Start);
+        foreach (var (s, e) in removed)
+        {
+            Add(s);
+            Add(e);
+        }
+        foreach (var r in d.SpeedRamps)
+        {
+            Add(r.T);
+            Add(r.T + r.Duration);
+        }
+
+        // 3. Pieces in order (live ranges and slides), each with the transition into it.
+        var pieces = new List<(EdlSegment Seg, double Length)>();
+        var list = points.ToList();
+        var lastScene = -2;
+        var slideQueue = new Queue<SlideDirective>(inserted.OrderBy(s => s.T));
+        string? pendingOutName = null;
+        double pendingOutSeconds = 0;
+        string? pendingOutColor = null;
+        for (var i = 0; i < list.Count; i++)
+        {
+            var s0 = list[i];
+            while (slideQueue.Count > 0 && slideQueue.Peek().T <= s0 + 1e-6)
+            {
+                var slide = slideQueue.Dequeue();
+                var (name, seconds, color) = Resolve(slide.Transition, defTransition, defSeconds);
+                pieces.Add((new EdlSegment(EdlSegmentKind.InsertedSlide, 0, 0, slide.T, slide.T, 1, slide.Event, SceneAt(index, slide.T)?.Name, name, seconds)
+                {
+                    SceneIndex = SceneAt(index, slide.T)?.Index ?? -1,
+                    TransitionInColor = color,
+                }, slide.Duration));
+                (pendingOutName, pendingOutSeconds, pendingOutColor) = (name, seconds, color);
+            }
+            if (i == list.Count - 1) break;
+            var s1 = list[i + 1];
+            var mid = (s0 + s1) / 2;
+            if (s1 - s0 <= 1e-6 || removed.Any(r => mid > r.S && mid < r.E)) continue;
+
+            var speed = d.SpeedRamps.LastOrDefault(r => mid > r.T && mid < r.T + r.Duration)?.Factor ?? 1.0;
+            var scene = SceneAt(index, mid);
+            var sceneIndex = scene?.Index ?? -1;
+            string? inName = null;
+            double inSeconds = 0;
+            string? inColor = null;
+            if (pendingOutName is not null)
+            {
+                (inName, inSeconds, inColor) = (pendingOutName, pendingOutSeconds, pendingOutColor);
+                pendingOutName = null;
+            }
+            else if (sceneIndex != lastScene && pieces.Count > 0)
+            {
+                var explicitTransition = d.Transitions.FirstOrDefault(t => scene is not null && t.T >= scene.Start - 1e-6 && t.T <= scene.End)?.Value
+                                         ?? script.Scenes.GetValueOrDefault(sceneIndex)?.Transition;
+                (inName, inSeconds, inColor) = Resolve(explicitTransition, defTransition, defSeconds);
+            }
+            lastScene = sceneIndex;
+            pieces.Add((new EdlSegment(EdlSegmentKind.LiveFootage, 0, 0, s0, s1, speed, null, scene?.Name, inName, inSeconds)
+            {
+                SceneIndex = sceneIndex,
+                TransitionInColor = inColor,
+            }, (s1 - s0) / speed));
+        }
+
+        // 4. Output times: a transition overlaps the end of the previous piece with the start of the next.
+        var cursor = 0.0;
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            var (seg, length) = pieces[i];
+            var overlap = 0.0;
+            if (i > 0 && seg.TransitionInName is { } n && n != "cut" && seg.TransitionInDuration > 1e-3)
+            {
+                overlap = Math.Min(seg.TransitionInDuration, Math.Min(pieces[i - 1].Length, length) * 0.5);
+            }
+            var outStart = Math.Max(0, cursor - overlap);
+            var placed = seg with
+            {
+                OutputStart = outStart,
+                OutputEnd = outStart + length,
+                TransitionInDuration = overlap,
+                TransitionInName = overlap > 0 ? seg.TransitionInName : null,
+            };
+            if (placed.Kind == EdlSegmentKind.LiveFootage) placed = placed with { SourceEnd = seg.SourceEnd };
+            segments.Add(placed);
+            cursor = outStart + length;
+        }
+    }
+
+    static (string? Name, double Seconds, string? Color) Resolve(TransitionValue? value, string defName, double defSeconds)
+    {
+        if (value is null) return (defName, defSeconds, null);
+        return (value.Name, value.Seconds ?? (value.Name == "cut" ? 0 : Math.Max(defSeconds, 0.4)), value.Color);
+    }
+
+    static Stagecraft.Timeline.Queries.SceneSpan? SceneAt(TakeIndex index, double t) =>
+        index.Scenes.LastOrDefault(s => t >= s.Start - 1e-9 && t < s.End + 1e-9);
+
     public EdlSample SampleAtOutputTime(double outputTime)
     {
-        if (segments.Count == 0)
-        {
-            var dummy = new EdlSegment(EdlSegmentKind.LiveFootage, 0, 1, 0, 1);
-            return new EdlSample(dummy, Math.Max(0, outputTime), false);
-        }
-
-        var u = Math.Clamp(outputTime, 0.0, TotalOutputDuration);
-        var idx = segments.FindIndex(s => u >= s.OutputStart && u <= s.OutputEnd + 1e-9);
-        if (idx < 0) idx = segments.Count - 1;
-
+        if (segments.Count == 0) return new EdlSample(new EdlSegment(EdlSegmentKind.LiveFootage, 0, 1, 0, 1), Math.Max(0, outputTime), false);
+        var u = Math.Clamp(outputTime, 0, TotalOutputDuration - 1e-9);
+        var idx = segments.FindLastIndex(s => u >= s.OutputStart - 1e-9);
+        if (idx < 0) idx = 0;
         var seg = segments[idx];
-        var segDur = Math.Max(1e-6, seg.OutputEnd - seg.OutputStart);
-        var localP = Math.Clamp((u - seg.OutputStart) / segDur, 0.0, 1.0);
-        var sourceT = seg.Kind == EdlSegmentKind.InsertedSlide
-            ? seg.SourceStart
-            : seg.SourceStart + (seg.SourceEnd - seg.SourceStart) * localP;
-
-        if (idx > 0 &&
-            seg.TransitionInDuration > 1e-3 &&
-            !string.IsNullOrEmpty(seg.TransitionInName) &&
-            !string.Equals(seg.TransitionInName, "cut", StringComparison.OrdinalIgnoreCase) &&
-            (u - seg.OutputStart) < seg.TransitionInDuration)
+        var sample = new EdlSample(seg, seg.SourceAt(u), seg.Kind == EdlSegmentKind.InsertedSlide);
+        if (idx > 0 && seg.TransitionInName is { } name && u < seg.OutputStart + seg.TransitionInDuration)
         {
             var prev = segments[idx - 1];
-            var tp = Math.Clamp((u - seg.OutputStart) / seg.TransitionInDuration, 0.0, 1.0);
-            return new EdlSample(
-                seg,
-                sourceT,
-                HideCursor: seg.Kind == EdlSegmentKind.InsertedSlide,
-                IncomingTransitionFrom: prev,
-                TransitionKind: seg.TransitionInName,
-                TransitionProgress: tp);
+            var p = Math.Clamp((u - seg.OutputStart) / seg.TransitionInDuration, 0, 1);
+            return sample with
+            {
+                IncomingTransitionFrom = prev,
+                TransitionKind = name,
+                TransitionProgress = p,
+                FromSourceTimeSeconds = prev.SourceAt(u),
+                TransitionColor = seg.TransitionInColor,
+            };
         }
-
-        return new EdlSample(
-            seg,
-            sourceT,
-            HideCursor: seg.Kind == EdlSegmentKind.InsertedSlide);
+        return sample;
     }
 
-    static (List<EdlSegment> Segments, List<ChapterMark> Chapters) Build(
-        IReadOnlyList<TakeEvent> events,
-        double rawDuration,
-        string defaultTransition,
-        double defaultTransitionDuration,
-        string? onlySceneName,
-        double? trimFrom,
-        double? trimTo)
+    /// <summary>Output time of a source time (the live segment that shows it), or null when it was cut.</summary>
+    public double? SourceToOutput(double sourceT)
     {
-        var directives = events.OfType<DirectiveEvent>().OrderBy(d => d.T).ToList();
-        var cuts = new List<(double Start, double End)>();
-        var ramps = new List<(double Start, double End, double Speed)>();
-        var insertedSlides = new List<(double AtSourceT, double Duration, DirectiveEvent Directive, string? Transition)>();
-        var sceneTransitions = new Dictionary<double, (string Name, double Duration)>();
-
-        foreach (var d in directives)
+        foreach (var s in segments)
         {
-            if (d.Name == "cut")
+            if (s.Kind == EdlSegmentKind.LiveFootage && sourceT >= s.SourceStart - 1e-6 && sourceT <= s.SourceEnd + 1e-6)
             {
-                var cStart = TryDouble(d.Args, "from") ?? d.T;
-                var cEnd = TryDouble(d.Args, "to") ?? (cStart + (d.Duration ?? TryDouble(d.Args, "duration") ?? 0.0));
-                if (cEnd > cStart) cuts.Add((cStart, cEnd));
-            }
-            else if (d.Name == "speed-ramp")
-            {
-                var rStart = TryDouble(d.Args, "from") ?? d.T;
-                var rEnd = TryDouble(d.Args, "to") ?? (rStart + (d.Duration ?? TryDouble(d.Args, "duration") ?? 1.0));
-                var factor = TryDouble(d.Args, "speed") ?? TryDouble(d.Args, "factor") ?? 2.0;
-                if (rEnd > rStart && factor > 0.05)
-                {
-                    ramps.Add((rStart, rEnd, factor));
-                }
-            }
-            else if (d.Name == "slide")
-            {
-                var isOver = TryBool(d.Args, "over") ?? false;
-                if (!isOver)
-                {
-                    var dur = Math.Max(0.5, d.Duration ?? 3.0);
-                    var trans = TryString(d.Args, "transition");
-                    insertedSlides.Add((d.T, dur, d, trans));
-                }
-            }
-            else if (d.Name == "transition")
-            {
-                var kind = TryString(d.Args, "kind") ?? TryString(d.Args, "style") ?? defaultTransition;
-                var dur = d.Duration ?? defaultTransitionDuration;
-                sceneTransitions[Math.Round(d.T, 3)] = (kind, dur);
+                return s.OutputStart + (sourceT - s.SourceStart) / s.SpeedMultiplier;
             }
         }
-
-        var startT = trimFrom ?? 0.0;
-        var endT = trimTo ?? rawDuration;
-
-        // If --scene <name> is requested, restrict [startT, endT] to that scene
-        if (!string.IsNullOrWhiteSpace(onlySceneName))
-        {
-            var begins = events.OfType<SceneBeginEvent>().ToList();
-            var ends = events.OfType<SceneEndEvent>().ToList();
-            var matchBegin = begins.FirstOrDefault(b => string.Equals(b.Name, onlySceneName, StringComparison.OrdinalIgnoreCase));
-            if (matchBegin is not null)
-            {
-                startT = matchBegin.T;
-                var matchEnd = ends.FirstOrDefault(e => e.Index == matchBegin.Index && e.T >= matchBegin.T);
-                endT = matchEnd?.T ?? rawDuration;
-            }
-        }
-
-        // Collect all split points in source time
-        var splitPoints = new SortedSet<double> { startT, endT };
-        foreach (var (cs, ce) in cuts)
-        {
-            if (cs > startT && cs < endT) splitPoints.Add(cs);
-            if (ce > startT && ce < endT) splitPoints.Add(ce);
-        }
-        foreach (var (rs, re, _) in ramps)
-        {
-            if (rs > startT && rs < endT) splitPoints.Add(rs);
-            if (re > startT && re < endT) splitPoints.Add(re);
-        }
-        foreach (var sb in events.OfType<SceneBeginEvent>())
-        {
-            if (sb.T > startT && sb.T < endT) splitPoints.Add(sb.T);
-        }
-        foreach (var sl in insertedSlides)
-        {
-            if (sl.AtSourceT >= startT && sl.AtSourceT <= endT) splitPoints.Add(sl.AtSourceT);
-        }
-
-        var orderedPoints = splitPoints.ToList();
-        var segments = new List<EdlSegment>();
-        var outCursor = 0.0;
-
-        for (var i = 0; i < orderedPoints.Count - 1; i++)
-        {
-            var s0 = orderedPoints[i];
-            var s1 = orderedPoints[i + 1];
-
-            // Emit any inserted slides anchored at s0 before the live interval
-            foreach (var sl in insertedSlides.Where(x => Math.Abs(x.AtSourceT - s0) < 1e-6))
-            {
-                segments.Add(new EdlSegment(
-                    EdlSegmentKind.InsertedSlide,
-                    outCursor,
-                    outCursor + sl.Duration,
-                    s0,
-                    s0,
-                    SpeedMultiplier: 1.0,
-                    SlideDirective: sl.Directive,
-                    TransitionInName: sl.Transition ?? defaultTransition,
-                    TransitionInDuration: sl.Transition is not null ? 0.35 : defaultTransitionDuration));
-                outCursor += sl.Duration;
-            }
-
-            if (s1 - s0 <= 1e-6) continue;
-
-            var mid = (s0 + s1) * 0.5;
-            if (cuts.Any(c => mid >= c.Start && mid <= c.End))
-            {
-                // Cut interval is skipped in output time
-                continue;
-            }
-
-            var ramp = ramps.FirstOrDefault(r => mid >= r.Start && mid <= r.End);
-            var speed = ramp.Speed > 0 ? ramp.Speed : 1.0;
-            var outDur = (s1 - s0) / speed;
-
-            string? transName = null;
-            var transDur = 0.0;
-            if (segments.Count > 0)
-            {
-                var matchingTrans = sceneTransitions.FirstOrDefault(kv => Math.Abs(kv.Key - s0) < 0.05);
-                if (matchingTrans.Value.Name is not null)
-                {
-                    transName = matchingTrans.Value.Name;
-                    transDur = matchingTrans.Value.Duration;
-                }
-                else if (events.OfType<SceneBeginEvent>().Any(sb => Math.Abs(sb.T - s0) < 1e-4) && defaultTransitionDuration > 0)
-                {
-                    transName = defaultTransition;
-                    transDur = defaultTransitionDuration;
-                }
-            }
-
-            segments.Add(new EdlSegment(
-                EdlSegmentKind.LiveFootage,
-                outCursor,
-                outCursor + outDur,
-                s0,
-                s1,
-                SpeedMultiplier: speed,
-                TransitionInName: transName,
-                TransitionInDuration: transDur));
-            outCursor += outDur;
-        }
-
-        // Chapters from `chapter` directives or scene begins
-        var chapters = new List<ChapterMark>();
-        foreach (var d in directives.Where(d => d.Name == "chapter"))
-        {
-            var title = TryString(d.Args, "title") ?? TryString(d.Args, "text") ?? "Chapter";
-            var mappedOut = MapSourceToOutputTime(segments, d.T);
-            chapters.Add(new ChapterMark(title, mappedOut));
-        }
-        if (chapters.Count == 0)
-        {
-            foreach (var sb in events.OfType<SceneBeginEvent>().Where(s => !s.Hidden))
-            {
-                chapters.Add(new ChapterMark(sb.Name, MapSourceToOutputTime(segments, sb.T)));
-            }
-        }
-
-        return (segments, chapters);
+        return null;
     }
 
+    /// <summary>Kept for compatibility: maps through the given segments (cut times map to the end).</summary>
     public static double MapSourceToOutputTime(IReadOnlyList<EdlSegment> segments, double sourceT)
     {
-        foreach (var seg in segments)
+        ArgumentNullException.ThrowIfNull(segments);
+        foreach (var s in segments)
         {
-            if (seg.Kind == EdlSegmentKind.LiveFootage && sourceT >= seg.SourceStart - 1e-6 && sourceT <= seg.SourceEnd + 1e-6)
+            if (s.Kind == EdlSegmentKind.LiveFootage && sourceT >= s.SourceStart - 1e-6 && sourceT <= s.SourceEnd + 1e-6)
             {
-                var span = Math.Max(1e-6, seg.SourceEnd - seg.SourceStart);
-                var p = Math.Clamp((sourceT - seg.SourceStart) / span, 0.0, 1.0);
-                return seg.OutputStart + (seg.OutputEnd - seg.OutputStart) * p;
+                return s.OutputStart + (sourceT - s.SourceStart) / s.SpeedMultiplier;
             }
         }
         return segments.LastOrDefault()?.OutputEnd ?? sourceT;
     }
 
-    static string? TryString(IReadOnlyDictionary<string, JsonElement> args, string key) =>
-        args.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
+    void BuildChapters(TakeIndex index, TakeDirectives d, ScriptInfo script)
+    {
+        var marks = new List<(double T, string Title, bool Explicit)>();
+        foreach (var scene in index.Scenes.Where(s => !s.Hidden && script.Scenes.GetValueOrDefault(s.Index)?.Chapter != false))
+        {
+            var first = segments.FirstOrDefault(s => s.SceneIndex == scene.Index);
+            if (first is not null) marks.Add((first.OutputStart + first.TransitionInDuration / 2, scene.Name, false));
+        }
+        foreach (var c in d.Chapters)
+        {
+            if (SourceToOutput(c.T) is { } at) marks.Add((at, c.Name, true));
+        }
+        marks.Sort((a, b) => a.T.CompareTo(b.T));
+        foreach (var m in marks)
+        {
+            if (chapters.Count > 0 && Math.Abs(chapters[^1].OutputTimeSeconds - m.T) < 0.5)
+            {
+                if (m.Explicit) chapters[^1] = new ChapterMark(m.Title, chapters[^1].OutputTimeSeconds);
+                continue;
+            }
+            chapters.Add(new ChapterMark(m.Title, Math.Round(m.T, 3)));
+        }
+        if (chapters.Count > 0 && chapters[0].OutputTimeSeconds > 0) chapters[0] = chapters[0] with { OutputTimeSeconds = 0 };
+    }
 
-    static double? TryDouble(IReadOnlyDictionary<string, JsonElement> args, string key) =>
-        args.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out var v) ? v : null;
-
-    static bool? TryBool(IReadOnlyDictionary<string, JsonElement> args, string key) =>
-        args.TryGetValue(key, out var el) && el.ValueKind is JsonValueKind.True or JsonValueKind.False ? el.GetBoolean() : null;
+    double PickPoster(TakeIndex index, TakeDirectives d)
+    {
+        foreach (var beat in d.Beats.Where(b => b.Name == "poster"))
+        {
+            if (SourceToOutput(beat.T) is { } at) return at;
+        }
+        var live = segments.FirstOrDefault(s => s.Kind == EdlSegmentKind.LiveFootage);
+        if (live is null) return TotalOutputDuration / 2;
+        var sceneSegs = segments.Where(s => s.Kind == EdlSegmentKind.LiveFootage && s.SceneIndex == live.SceneIndex).ToList();
+        return (sceneSegs[0].OutputStart + sceneSegs[^1].OutputEnd) / 2;
+    }
 }

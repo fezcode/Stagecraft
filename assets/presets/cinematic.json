@@ -1,0 +1,12 @@
+{
+  "name": "cinematic",
+  "description": "Letterbox, colour grade, vignette and grain, dramatic zooms with overshoot and zoom blur, whip-pan transitions",
+  "theme": "midnight",
+  "background": { "kind": "radial", "colors": ["#27272a", "#09090b"], "noise": 0.05 },
+  "frame": { "paddingPercent": 7, "radius": 16, "shadow": "deep", "border": true },
+  "cursor": { "style": "arrow-modern", "size": 1.0, "tilt": "on", "ripple": true, "autoCursor": true, "motionBlur": true },
+  "camera": { "autoZoom": true, "autoZoomScale": 1.7, "dramatic": true, "zoomBlur": true },
+  "keycast": { "enabled": true, "style": "pill", "position": "bottom" },
+  "transition": { "name": "whip-pan", "seconds": 0.45 },
+  "effects": { "vignette": 0.35, "filmGrain": 0.05, "letterbox": 2.2, "colorGrade": "teal-orange" }
+}
