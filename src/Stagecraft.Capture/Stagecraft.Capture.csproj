@@ -5,6 +5,7 @@
     <NoWarn>$(NoWarn);NU1701</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Vortice.Direct3D11" />
     <ProjectReference Include="..\Stagecraft.Timeline\Stagecraft.Timeline.csproj" />
     <ProjectReference Include="..\Stagecraft.Runner\Stagecraft.Runner.csproj" />
   </ItemGroup>

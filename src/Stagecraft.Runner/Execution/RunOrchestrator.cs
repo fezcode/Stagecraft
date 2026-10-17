@@ -39,7 +39,8 @@ public sealed record RunResult(
     TakeManifest Manifest,
     IReadOnlyList<TakeEvent> Events,
     IReadOnlyList<ResolvedTargetRecord> ResolvedTargets,
-    string? FailureMessage = null);
+    string? FailureMessage = null,
+    string? FailureCode = null);
 
 /// <summary>
 /// Coordinates a complete script run or rehearsal: target startup/ready-wait, capture &amp; clock t0,
@@ -127,6 +128,7 @@ public sealed class RunOrchestrator(
 
         var status = TakeStatus.Complete;
         string? failureMessage = null;
+        string? failureCode = null;
         using var watcherStop = new CancellationTokenSource();
         Task? faultWatcher = null;
         CaptureInfo? captureInfo = null;
@@ -220,6 +222,7 @@ public sealed class RunOrchestrator(
         {
             status = TakeStatus.Failed;
             failureMessage = $"capture failed: {activeCaptureSource?.Fault?.Message}";
+            failureCode = "STG2402";
             ctx.LogLine("error STG2402: " + failureMessage);
             ctx.Emit(new ErrorEvent { T = clock.Now, Code = "STG2402", Message = failureMessage });
         }
@@ -237,6 +240,7 @@ public sealed class RunOrchestrator(
         {
             status = TakeStatus.Failed;
             failureMessage = ex.Message;
+            failureCode = ex.Code;
             ctx.LogLine($"error {ex.Code}: {ex.Message}");
             ctx.Emit(new ErrorEvent
             {
@@ -308,6 +312,7 @@ public sealed class RunOrchestrator(
                     {
                         status = TakeStatus.Failed;
                         failureMessage = message;
+                        failureCode = "STG2402";
                     }
                 }
                 foreach (var (code, message) in activeCaptureSource.CaptureWarnings)
@@ -370,7 +375,7 @@ public sealed class RunOrchestrator(
             await File.WriteAllLinesAsync(runLogPath, ctx.RunLog, Utf8NoBom, CancellationToken.None).ConfigureAwait(false);
         }
 
-        return new RunResult(status, takeDir, finalManifest, ctx.Events, ctx.ResolvedTargets, failureMessage);
+        return new RunResult(status, takeDir, finalManifest, ctx.Events, ctx.ResolvedTargets, failureMessage, failureCode);
     }
 
     static async Task WaitForTargetReadyAsync(TargetDecl target, Condition readyCond, RunnerExecutionContext ctx, CancellationToken ct)

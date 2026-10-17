@@ -103,6 +103,7 @@ static class RunCommand
                 AttachSafety = monitor => services.AttachSafety(monitor, stdout),
                 CaptureFactory = (takeDir, capWin) => services.CreateCaptureSession(new CaptureSessionRequest(
                     takeDir,
+                    checkedScript.Script.Capture,
                     capWin,
                     ffmpegInfo,
                     fps,
@@ -126,10 +127,16 @@ static class RunCommand
             CultureInfo.InvariantCulture,
             $"run {result.Status.ToString().ToLowerInvariant()} in {result.Manifest.Duration:0.00}s ({result.Manifest.Video?.Frames ?? 0} frames)"));
 
+        if (result.Status != TakeStatus.Complete && result.FailureMessage is { } why)
+        {
+            stderr.WriteLine($"run {result.Status.ToString().ToLowerInvariant()}: {(result.FailureCode is { } code ? code + ": " : "")}{why}");
+        }
         return result.Status switch
         {
             TakeStatus.Complete => ExitCodes.Ok,
             TakeStatus.Aborted => ExitCodes.Aborted,
+            // Capture, FFmpeg and display problems are the environment, not the script (spec 02 §2).
+            _ when result.FailureCode?.StartsWith("STG24", StringComparison.Ordinal) == true => ExitCodes.Environment,
             _ => ExitCodes.RuntimeFailure,
         };
     }

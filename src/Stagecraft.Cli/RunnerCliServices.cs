@@ -13,6 +13,7 @@ namespace Stagecraft.Cli;
 
 public sealed record CaptureSessionRequest(
     string TakeDirectory,
+    Stagecraft.Lang.Checking.CaptureDecl? Capture,
     WindowStateInfo? TargetWindow,
     FfmpegInfo Ffmpeg,
     double Fps,
@@ -50,15 +51,9 @@ public interface IRunnerCliServices
     ICaptureSource CreateCaptureSession(CaptureSessionRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        nint hwnd = 0;
-        if (request.TargetWindow?.Hwnd is { } hStr && hStr.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-        {
-            _ = nint.TryParse(hStr.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out hwnd);
-        }
-
-        IFrameCaptureBackend backend = hwnd != 0
-            ? new Win32WindowCaptureBackend(hwnd)
-            : new Win32WindowCaptureBackend(request.TargetWindow?.Bounds ?? new PixelRect(0, 0, 1600, 960));
+        // Exactly the declared window, monitor or region, via Windows.Graphics.Capture; never a guessed rectangle.
+        var target = Stagecraft.Capture.Wgc.CaptureTargetSelection.Choose(request.Capture, request.TargetWindow, Stagecraft.Capture.Wgc.DisplayInfo.Monitors());
+        IFrameCaptureBackend backend = new Stagecraft.Capture.Wgc.WgcCaptureBackend(target);
 
         var encoder = new FfmpegVideoEncoder(request.Ffmpeg, request.EncoderMode);
         return new CaptureSession(
