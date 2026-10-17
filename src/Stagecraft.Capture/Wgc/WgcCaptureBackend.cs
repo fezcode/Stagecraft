@@ -30,7 +30,7 @@ public sealed record WgcCaptureTarget(nint Window, DisplayMonitor? Monitor, Pixe
 /// are copied to CPU memory through a staging texture, and are stamped with their QPC presentation time
 /// (<c>SystemRelativeTime</c>), so video and events share one clock.
 /// </summary>
-public sealed class WgcCaptureBackend : IFrameCaptureBackend, IDescribedCaptureBackend
+public sealed class WgcCaptureBackend : IFrameCaptureBackend, IDescribedCaptureBackend, IPooledFrameBackend
 {
     static readonly Guid GraphicsCaptureItemIid = new("79C3F95B-31F7-4EC2-A464-632EF5D30760");
     static readonly Guid Texture2DIid = typeof(ID3D11Texture2D).GUID;
@@ -71,6 +71,9 @@ public sealed class WgcCaptureBackend : IFrameCaptureBackend, IDescribedCaptureB
         pool.FrameArrived += OnFrameArrived;
         session.StartCapture();
     }
+
+    /// <summary>Frame buffers are rented here and returned by <see cref="CaptureSession"/> once encoded.</summary>
+    public FrameBufferPool Buffers { get; } = new();
 
     public PixelRect CaptureBounds
     {
@@ -128,8 +131,19 @@ public sealed class WgcCaptureBackend : IFrameCaptureBackend, IDescribedCaptureB
             var pixels = CopyToCpu(frame.Surface, content.Width, content.Height, out var width, out var height);
             if (pixels is null) return;
             var captured = new RawBgraFrame(qpc, width, height, pixels);
-            if (target.RegionOnMonitor is { } region) captured = captured.Crop(region);
-            lock (frameLock) latest = captured;
+            if (target.RegionOnMonitor is { } region)
+            {
+                var cropped = captured.Crop(region, Buffers.Rent);
+                if (!ReferenceEquals(cropped.Pixels, pixels)) Buffers.Release(pixels);
+                captured = cropped;
+            }
+            RawBgraFrame? superseded;
+            lock (frameLock)
+            {
+                superseded = latest;
+                latest = captured;
+            }
+            Buffers.Release(superseded?.Pixels); // never handed out: back to the pool
         }
         catch (Exception ex) when (!disposed)
         {
@@ -171,7 +185,7 @@ public sealed class WgcCaptureBackend : IFrameCaptureBackend, IDescribedCaptureB
         try
         {
             var rowBytes = width * 4;
-            var pixels = new byte[rowBytes * height];
+            var pixels = Buffers.Rent(rowBytes * height);
             for (var y = 0; y < height; y++)
             {
                 Marshal.Copy(mapped.DataPointer + y * (nint)mapped.RowPitch, pixels, y * rowBytes, rowBytes);
