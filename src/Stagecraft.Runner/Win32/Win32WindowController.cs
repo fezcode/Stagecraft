@@ -52,7 +52,7 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
         }
 
         var timeout = target.ReadyTimeout > 0 ? target.ReadyTimeout : 20.0;
-        var deadline = timer.Now + timeout;
+        var deadline = timer.Elapsed + timeout;
 
         while (true)
         {
@@ -87,7 +87,7 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
                 return RegisterTarget(target.Name, candidates[0], launchedRootPid, launchedByUs, target.Span);
             }
 
-            if (timer.Now >= deadline - 1e-9)
+            if (timer.Elapsed >= deadline - 1e-9)
             {
                 throw new RunnerException(
                     "STG2104",
@@ -106,7 +106,7 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
         ArgumentNullException.ThrowIfNull(env);
 
         var rootPid = api.StartProcess(exePath, args, cwd, env);
-        var deadline = timer.Now + 20.0;
+        var deadline = timer.Elapsed + 20.0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -116,7 +116,7 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
             {
                 return RegisterTarget(name, win, rootPid, launchedByUs: true, span: null);
             }
-            if (timer.Now >= deadline - 1e-9)
+            if (timer.Elapsed >= deadline - 1e-9)
             {
                 throw new RunnerException("STG2104", $"Launched process `{exePath}` for target `{name}` did not create a window within 20s");
             }

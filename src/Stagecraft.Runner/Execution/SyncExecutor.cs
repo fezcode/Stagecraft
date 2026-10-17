@@ -40,7 +40,7 @@ public static class SyncExecutor
             // wait until timeouts are NOT scaled by speed (spec 01 §4)
             var timeout = v.Has("timeout") ? v.Get<double>("timeout") : 10.0;
             var poll = v.Has("poll") ? v.Get<double>("poll") : 0.05;
-            var deadline = startTime + timeout;
+            var deadline = ctx.Clock.Elapsed + timeout;
             var rctx = ctx.CreateResolveContext(stmt, stepId);
 
             while (true)
@@ -60,7 +60,7 @@ public static class SyncExecutor
                     return;
                 }
 
-                if (ctx.Clock.Now >= deadline - 1e-9)
+                if (ctx.Clock.Elapsed >= deadline - 1e-9)
                 {
                     throw new RunnerException(
                         "STG2102",
@@ -68,7 +68,7 @@ public static class SyncExecutor
                         stmt.Span);
                 }
 
-                var nextWait = Math.Min(poll, deadline - ctx.Clock.Now);
+                var nextWait = Math.Min(poll, deadline - ctx.Clock.Elapsed);
                 await ctx.Clock.DelayAsync(Math.Max(0.001, nextWait), ct).ConfigureAwait(false);
             }
         }

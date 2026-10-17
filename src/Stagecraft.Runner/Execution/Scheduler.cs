@@ -41,6 +41,8 @@ public sealed class Scheduler(RunnerExecutionContext context)
 
     async Task RunSequenceAsync(IReadOnlyList<PlanNode> nodes, CancellationToken ct)
     {
+        // Async children share a token that is cancelled when the sequence fails, so they never outlive it.
+        using var asyncCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var asyncTasks = new List<Task>();
         var fakeClock = context.Clock as FakeClock;
 
@@ -54,17 +56,24 @@ public sealed class Scheduler(RunnerExecutionContext context)
                 {
                     await ApplyPinIfNeededAsync(node.Statement, node.Id, ct).ConfigureAwait(false);
                     fakeClock?.RegisterConcurrentWorkers(1);
+                    var token = asyncCts.Token;
                     var task = Task.Run(async () =>
                     {
                         try
                         {
-                            await ExecuteActionNodeAsync(node, pinAlreadyApplied: true, ct).ConfigureAwait(false);
+                            await ExecuteActionNodeAsync(node, pinAlreadyApplied: true, token).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            // Cancel before this worker counts as finished, so the clock cannot run siblings on first.
+                            await asyncCts.CancelAsync().ConfigureAwait(false);
+                            throw;
                         }
                         finally
                         {
                             fakeClock?.CompleteConcurrentWorker();
                         }
-                    }, ct);
+                    }, CancellationToken.None);
                     asyncTasks.Add(task);
                 }
                 else
@@ -75,17 +84,37 @@ public sealed class Scheduler(RunnerExecutionContext context)
 
             if (asyncTasks.Count > 0)
             {
-                await Task.WhenAll(asyncTasks).ConfigureAwait(false);
+                await AwaitAllCancellingOnFaultAsync(asyncTasks, asyncCts).ConfigureAwait(false);
             }
         }
         catch
         {
             if (asyncTasks.Count > 0)
             {
+                await asyncCts.CancelAsync().ConfigureAwait(false);
                 try { await Task.WhenAll(asyncTasks).ConfigureAwait(false); } catch { /* surface primary exception */ }
             }
             throw;
         }
+    }
+
+    /// <summary>Waits for all tasks; the first one to fail cancels the others, and its exception is rethrown.</summary>
+    static async Task AwaitAllCancellingOnFaultAsync(List<Task> tasks, CancellationTokenSource cts)
+    {
+        var pending = new List<Task>(tasks);
+        Exception? first = null;
+        while (pending.Count > 0)
+        {
+            var done = await Task.WhenAny(pending).ConfigureAwait(false);
+            pending.Remove(done);
+            if (done.IsFaulted && first is null)
+            {
+                first = done.Exception!.GetBaseException();
+                await cts.CancelAsync().ConfigureAwait(false);
+            }
+        }
+        if (first is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
+        foreach (var t in tasks) await t.ConfigureAwait(false); // surfaces cancellation from the outer token
     }
 
     async Task ExecuteNodeAsync(PlanNode node, CancellationToken ct)
@@ -170,20 +199,28 @@ public sealed class Scheduler(RunnerExecutionContext context)
 
         var fakeClock = context.Clock as FakeClock;
         using var scope = fakeClock?.EnterConcurrentScope(node.Children.Count);
+        using var siblings = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var token = siblings.Token;
 
         var tasks = node.Children.Select(child => Task.Run(async () =>
         {
             try
             {
-                await ExecuteNodeAsync(child, ct).ConfigureAwait(false);
+                await ExecuteNodeAsync(child, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                await siblings.CancelAsync().ConfigureAwait(false);
+                throw;
             }
             finally
             {
                 fakeClock?.CompleteConcurrentWorker();
             }
-        }, ct)).ToArray();
+        }, CancellationToken.None)).ToList();
 
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        // One child failing cancels its siblings (a held key must not stay down for the rest of its duration).
+        await AwaitAllCancellingOnFaultAsync(tasks, siblings).ConfigureAwait(false);
     }
 
     async Task ExecuteActionNodeAsync(PlanNode node, bool pinAlreadyApplied, CancellationToken ct)

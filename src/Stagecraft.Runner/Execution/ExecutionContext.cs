@@ -300,6 +300,13 @@ public sealed class RunnerExecutionContext : IDisposable
             {
                 // Expected when stopping tracker
             }
+            catch (Exception ex)
+            {
+                // A tracker losing its element must never block cleanup or fail the run (spec 02 §5.5).
+                var code = ex is RunnerException re ? re.Code : "STG2106";
+                LogLine($"warning {code}: tracking stopped: {ex.Message}");
+                Emit(new WarningEvent { T = Clock.Now, Code = code, Message = $"tracking stopped: {ex.Message}" });
+            }
         }
         foreach (var (cts, _, _) in toStop)
         {

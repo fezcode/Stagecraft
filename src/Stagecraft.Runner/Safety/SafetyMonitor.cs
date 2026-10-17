@@ -25,6 +25,7 @@ public sealed class SafetyMonitor(ITakeClock clock, InputStateTracker tracker) :
     PixelPoint? anchorMousePoint;
     double anchorMouseTime;
     TaskCompletionSource<bool>? pauseTcs;
+    bool disposed;
 
     public InterferencePolicy Policy { get; set; } = InterferencePolicy.Pause;
 
@@ -41,7 +42,7 @@ public sealed class SafetyMonitor(ITakeClock clock, InputStateTracker tracker) :
     {
         lock (sync)
         {
-            if (cts.IsCancellationRequested) return;
+            if (disposed || cts.IsCancellationRequested) return;
             AbortReason = AbortReason.PanicHotkey;
             AbortMessage = $"panic hotkey triggered at {clock.Now:0.00}s";
             cts.Cancel();
@@ -146,5 +147,13 @@ public sealed class SafetyMonitor(ITakeClock clock, InputStateTracker tracker) :
     public void ReleaseAllInputs(Action<MouseButton, PixelPoint>? onButtonReleased = null, Action<string, ushort>? onKeyReleased = null) =>
         tracker.ReleaseAll(onButtonReleased, onKeyReleased);
 
-    public void Dispose() => cts.Dispose();
+    public void Dispose()
+    {
+        lock (sync)
+        {
+            if (disposed) return;
+            disposed = true;
+        }
+        cts.Dispose();
+    }
 }

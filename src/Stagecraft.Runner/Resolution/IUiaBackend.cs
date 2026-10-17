@@ -77,8 +77,8 @@ public sealed class InMemoryUiaBackend : IUiaBackend
     {
         lock (sync)
         {
-            if (hwnd != 0 && roots.TryGetValue(hwnd, out var node)) return node;
-            return roots.Values.FirstOrDefault();
+            // Like FlaUI: there is no window for handle 0, so callers must pass the real target handle.
+            return hwnd != 0 && roots.TryGetValue(hwnd, out var node) ? node : null;
         }
     }
 

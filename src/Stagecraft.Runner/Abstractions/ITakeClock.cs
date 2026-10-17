@@ -8,7 +8,12 @@ public interface ITakeClock
 {
     long Frequency { get; }
     long T0Qpc { get; }
+
+    /// <summary>Seconds since t0 (the first captured frame); 0 until <see cref="Start"/> is called.</summary>
     double Now { get; }
+
+    /// <summary>Monotonic seconds since the clock was created. Use it for timeouts: it also runs before t0.</summary>
+    double Elapsed { get; }
 
     void Start(long? t0Qpc = null);
 
@@ -20,8 +25,11 @@ public interface ITakeClock
 /// <summary>High-resolution QPC clock (<see cref="Stopwatch.GetTimestamp"/>) with <see cref="HighResTimer"/> delays.</summary>
 public sealed class QpcTakeClock : ITakeClock
 {
+    readonly long createdQpc = Stopwatch.GetTimestamp();
     long t0Qpc;
     bool started;
+
+    public double Elapsed => (double)(Stopwatch.GetTimestamp() - createdQpc) / Stopwatch.Frequency;
 
     public long Frequency => Stopwatch.Frequency;
 

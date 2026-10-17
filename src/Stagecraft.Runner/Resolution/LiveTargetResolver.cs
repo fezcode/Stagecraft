@@ -182,7 +182,7 @@ public sealed class LiveTargetResolver(IUiaBackend uiaBackend, ITakeClock clock)
         CancellationToken ct)
     {
         var timeout = Math.Max(0.0, ctx.TimeoutSeconds);
-        var deadline = clock.Now + timeout;
+        var deadline = clock.Elapsed + timeout;
         var retries = 0;
 
         while (true)
@@ -207,12 +207,12 @@ public sealed class LiveTargetResolver(IUiaBackend uiaBackend, ITakeClock clock)
                     throw new RunnerException("STG2102", outcome.ErrorMessage!);
                 }
 
-                if (clock.Now >= deadline - 1e-9)
+                if (clock.Elapsed >= deadline - 1e-9)
                 {
                     throw new RunnerException(outcome.ErrorCode ?? "STG2101", outcome.ErrorMessage ?? $"{description} not found");
                 }
             }
-            else if (clock.Now >= deadline - 1e-9)
+            else if (clock.Elapsed >= deadline - 1e-9)
             {
                 throw new RunnerException("STG2101", $"Target window `{ctx.TargetWindowName ?? "app"}` UI Automation tree is not available for `{description}`");
             }

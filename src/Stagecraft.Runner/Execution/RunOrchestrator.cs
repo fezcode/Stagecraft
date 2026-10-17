@@ -25,6 +25,12 @@ public sealed record RunOptions
     public bool WriteTakeFiles { get; init; } = true;
     public Func<string, WindowStateInfo?, ICaptureSource>? CaptureFactory { get; init; }
     public Func<string, bool>? ConfirmPreflight { get; init; }
+
+    /// <summary>
+    /// Connects the run's <see cref="SafetyMonitor"/> to the real world (panic hotkey, low-level input hooks, Ctrl+C,
+    /// a pause prompt). Called before targets start; the returned handle is disposed when the run ends.
+    /// </summary>
+    public Func<SafetyMonitor, IDisposable>? AttachSafety { get; init; }
 }
 
 public sealed record RunResult(
@@ -89,6 +95,10 @@ public sealed class RunOrchestrator(
             onEventEmitted: evt => eventWriter?.Write(evt),
             takeDirectory: takeDir,
             runId: runId);
+
+        using var safetyHandle = options.AttachSafety?.Invoke(ctx.Safety);
+        using var runCts = CancellationTokenSource.CreateLinkedTokenSource(ct, ctx.Safety.CancellationToken);
+        ct = runCts.Token;
 
         if (options.SpeedOverride is { } spd && spd > 0) ctx.Speed = spd;
         if (options.SeedOverride is { } sd) ctx.Seed = sd;
@@ -210,8 +220,12 @@ public sealed class RunOrchestrator(
         catch (OperationCanceledException ex)
         {
             status = TakeStatus.Aborted;
-            failureMessage = ex.Message;
-            ctx.LogLine($"cancelled: {ex.Message}");
+            failureMessage = ctx.Safety.AbortMessage ?? ex.Message;
+            ctx.LogLine($"cancelled: {failureMessage}");
+            if (ctx.Safety.AbortReason != AbortReason.None)
+            {
+                ctx.Emit(new ErrorEvent { T = clock.Now, Code = "STG2299", Message = failureMessage });
+            }
         }
         catch (RunnerException ex)
         {
@@ -240,8 +254,10 @@ public sealed class RunOrchestrator(
         }
         finally
         {
-            // 4. Guaranteed safety cleanup: release all held buttons and keys in every exit path (spec 00 §6.2, spec 02 §5.5)
-            await ctx.StopTrackersAsync().ConfigureAwait(false);
+            // 4. Guaranteed safety cleanup: release all held buttons and keys in every exit path (spec 00 §6.2, spec 02 §5.5).
+            // Each step is isolated so one failure can never skip the ones after it.
+            try { await ctx.StopTrackersAsync().ConfigureAwait(false); }
+            catch (Exception ex) { ctx.LogLine($"warning: stopping trackers failed: {ex.Message}"); }
             ctx.Safety.ReleaseAllInputs(
                 onButtonReleased: (btn, pos) =>
                 {
@@ -269,7 +285,22 @@ public sealed class RunOrchestrator(
 
             if (activeCaptureSource is not null)
             {
-                try { await activeCaptureSource.StopAsync(CancellationToken.None).ConfigureAwait(false); } catch { /* ignore on teardown */ }
+                try
+                {
+                    await activeCaptureSource.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    // A capture that fails while stopping lost frames: the take must not claim to be complete.
+                    var message = $"capture failed: {ex.Message}";
+                    ctx.LogLine("error STG2402: " + message);
+                    ctx.Emit(new ErrorEvent { T = clock.Now, Code = "STG2402", Message = message });
+                    if (status == TakeStatus.Complete)
+                    {
+                        status = TakeStatus.Failed;
+                        failureMessage = message;
+                    }
+                }
                 foreach (var (code, message) in activeCaptureSource.CaptureWarnings)
                 {
                     ctx.Emit(new WarningEvent
@@ -289,14 +320,16 @@ public sealed class RunOrchestrator(
                 }
                 if (captureSource is null)
                 {
-                    try { await activeCaptureSource.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
+                    try { await activeCaptureSource.DisposeAsync().ConfigureAwait(false); }
+                    catch (Exception ex) { ctx.LogLine($"warning: disposing capture failed: {ex.Message}"); }
                 }
             }
 
             // Close only targets that were launched by this run and have close on finish (spec 02 §5.1)
             foreach (var launched in launchedTargets.Where(t => t.CloseOnFinish))
             {
-                try { await windowController.CloseAsync(launched.Name, force: false, CancellationToken.None).ConfigureAwait(false); } catch { /* ignore */ }
+                try { await windowController.CloseAsync(launched.Name, force: false, CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception ex) { ctx.LogLine($"warning: closing `{launched.Name}` failed: {ex.Message}"); }
             }
 
             ctx.Emit(new TakeEndEvent
@@ -333,8 +366,8 @@ public sealed class RunOrchestrator(
 
     static async Task WaitForTargetReadyAsync(TargetDecl target, Condition readyCond, RunnerExecutionContext ctx, CancellationToken ct)
     {
-        var start = ctx.Clock.Now;
-        var deadline = start + target.ReadyTimeout;
+        // Before t0 the take clock reads 0, so timeouts use the monotonic Elapsed time.
+        var deadline = ctx.Clock.Elapsed + target.ReadyTimeout;
         var winState = ctx.WindowController.GetWindowState(target.Name);
         var rctx = new ResolveContext(
             "ready",
@@ -344,7 +377,9 @@ public sealed class RunOrchestrator(
             winState?.Dpi ?? 96,
             ctx.Input.GetCursorPosition(),
             ctx.Script.Markers,
-            ctx.ResolveRuntimeVariable);
+            ctx.ResolveRuntimeVariable,
+            RunnerExecutionContext.ParseHwnd(winState?.Hwnd),
+            target);
 
         while (true)
         {
@@ -352,7 +387,7 @@ public sealed class RunOrchestrator(
             {
                 return;
             }
-            if (ctx.Clock.Now >= deadline - 1e-9)
+            if (ctx.Clock.Elapsed >= deadline - 1e-9)
             {
                 throw new RunnerException("STG2103", $"Target `{target.Name}` was not ready within {target.ReadyTimeout:0.0}s", target.Span);
             }
