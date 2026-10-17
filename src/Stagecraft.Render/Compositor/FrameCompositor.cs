@@ -102,8 +102,9 @@ public sealed partial class FrameCompositor
         index = new TakeIndex(events, manifest.Duration);
         directives = DirectiveReader.Read(index);
         (CanvasWidth, CanvasHeight) = ChooseCanvas();
-        Fps = settings.FpsOverride ?? (script.Fps > 0 ? script.Fps : 0);
-        if (Fps <= 0) Fps = Preset.Output.Fps > 0 ? Preset.Output.Fps : IsGif ? 15 : frameSource.Fps > 0 ? frameSource.Fps : manifest.Video?.Fps ?? 60;
+        // --fps, then a preset that fixes its rate (docs-gif), then the script's canvas, then the take's.
+        Fps = settings.FpsOverride ?? (Preset.Output.Fps > 0 ? Preset.Output.Fps : script.Fps > 0 ? script.Fps : 0);
+        if (Fps <= 0) Fps = IsGif ? 15 : frameSource.Fps > 0 ? frameSource.Fps : manifest.Video?.Fps ?? 60;
         if (IsGif) Fps = Math.Min(Fps, 15);
 
         CursorTrack = new CursorTrack(index, directives, Preset.Cursor, frameSource.Width, frameSource.Height, script.AutoCursor);

@@ -228,31 +228,14 @@ public sealed class CameraSimulator
         var scale = Math.Max(1, Math.Exp(logZ));
         var x = cx[i0] + (cx[i1] - cx[i0]) * f;
         var y = cy[i0] + (cy[i1] - cy[i0]) * f;
-        (x, y) = SoftClamp(x, y, scale);
+        // The visible area never leaves the footage. Targets are already clamped against their own scale and both
+        // channels move on smooth curves, so the camera eases into an edge instead of hitting it.
+        (x, y) = HardClamp(x, y, scale);
         var (sx, sy) = Shake(sourceTimeSeconds);
         var blur = zoomBlur ? Math.Clamp(Math.Abs(lz[i1] - lz[Math.Max(0, i0 - 1)]) * Hz / 2 * 0.35, 0, 1) : 0;
         return new CameraSampleState(x, y, scale, sx, sy, blur);
     }
 
-    /// <summary>Eases into the footage edge (a few px of give) and then clamps hard, so nothing outside the footage shows.</summary>
-    (double X, double Y) SoftClamp(double x, double y, double scale)
-    {
-        var hw = width / scale / 2;
-        var hh = height / scale / 2;
-        var kx = Math.Max(1, width / scale * 0.04);
-        var ky = Math.Max(1, height / scale * 0.04);
-        x = SmoothMin(SmoothMax(x, hw, kx), width - hw, kx);
-        y = SmoothMin(SmoothMax(y, hh, ky), height - hh, ky);
-        return HardClamp(x, y, scale);
-    }
-
-    static double SmoothMin(double a, double b, double k)
-    {
-        var h = Math.Max(k - Math.Abs(a - b), 0) / k;
-        return Math.Min(a, b) - h * h * k * 0.25;
-    }
-
-    static double SmoothMax(double a, double b, double k) => -SmoothMin(-a, -b, k);
 
     (double X, double Y) Shake(double t)
     {

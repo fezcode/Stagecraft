@@ -27,7 +27,11 @@ public static class RedactionRenderer
         ArgumentNullException.ThrowIfNull(r);
         var rect = r.Track.At(t);
         var pad = 4 + Math.Min(40, r.Track.SpeedAt(t) * 0.06);
-        return rect.Inflate(pad, pad).Intersect(new Box(0, 0, width, height));
+        var b = rect.Inflate(pad, pad).Intersect(new Box(0, 0, width, height));
+        // Whole pixels: an anti-aliased edge would let a half-covered pixel of the secret show through.
+        var x0 = Math.Floor(b.X);
+        var y0 = Math.Floor(b.Y);
+        return new Box(x0, y0, Math.Ceiling(b.Right) - x0, Math.Ceiling(b.Bottom) - y0);
     }
 
     /// <summary>Redacts <paramref name="source"/> into <paramref name="canvas"/> (a footage-sized canvas already showing the source).</summary>
@@ -76,7 +80,7 @@ public static class RedactionRenderer
         using var subset = source.Subset(area);
         if (subset is null) return;
         canvas.Save();
-        canvas.ClipRect(rect, antialias: true);
+        canvas.ClipRect(rect);
         // Opaque base first: a blur leaves no see-through edge even where the region touches the footage border.
         using (var basePaint = new SKPaint { Color = AverageColor(subset) })
         {
