@@ -14,6 +14,7 @@ static class HelpText
           dry-run <script> [--highlight]        Launch/attach targets and resolve every target without input
           rehearse <script> [--speed <n>]       Run live with input and no capture; logs step timings
           run <script> [--out <dir>]            Drive the target application and record a take
+          pick [--target <win>] [--script <s>]  Interactive marker and UIA selector picker
           takes [<dir>] [--json]                List recorded takes with status, duration and script
 
         Options:
@@ -105,6 +106,20 @@ static class HelpText
               --frame-index                  Write per-frame QPC index (frames.bin)
               --yes                          Skip confirmation prompts
               -h, --help                     Show this help
+
+            """,
+        "pick" => """
+            Usage: stagecraft pick [--target <window>] [--script <script>]
+
+            Interactive console marker and UIA selector picker.
+            Hover over a point and press F8 to capture window-relative coordinates, F9 to capture the UIA
+            element under the cursor as the shortest unique selector, or Esc to finish.
+            Saves named markers into `<script>.markers.stage` (sorted and formatted).
+
+            Options:
+              --target <window>  Target window name or title
+              --script <script>  Script whose `<script>.markers.stage` sidecar is updated
+              -h, --help         Show this help
 
             """,
         "takes" => """

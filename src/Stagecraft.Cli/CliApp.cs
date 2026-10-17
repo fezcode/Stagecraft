@@ -44,6 +44,7 @@ public static class CliApp
         new("dry-run", ["--highlight", "--yes"], [], (a, o, e, f, s) => RunWithServices(s, svc => DryRunCommand.Run(a, o, e, f, svc))),
         new("rehearse", ["--yes"], ["--speed", "--from"], (a, o, e, f, s) => RunWithServices(s, svc => RehearseCommand.Run(a, o, e, f, svc))),
         new("run", ["--yes", "--preflight", "--frame-index"], ["--out", "--from", "--seed", "--fps", "--encoder", "--ffmpeg", "--label"], (a, o, e, f, s) => RunWithServices(s, svc => RunCommand.Run(a, o, e, f, svc))),
+        new("pick", [], ["--target", "--script"], (a, o, e, f, s) => RunWithServices(s, svc => PickCommand.Run(a, o, e, f, svc)), RequireScriptFile: false),
         new("takes", ["--json"], [], (a, o, e, _, _) => TakesCommand.Run(a, o, e), RequireScriptFile: false),
     ];
 

@@ -3,6 +3,7 @@ using Stagecraft.Capture;
 using Stagecraft.Capture.Ffmpeg;
 using Stagecraft.Runner.Abstractions;
 using Stagecraft.Runner.Execution;
+using Stagecraft.Runner.Picker;
 using Stagecraft.Runner.Resolution;
 using Stagecraft.Runner.Win32;
 using Stagecraft.Timeline;
@@ -18,7 +19,7 @@ public sealed record CaptureSessionRequest(
     bool WriteFrameIndex,
     bool SavePreflightPng);
 
-/// <summary>Runner dependencies used by <c>dry-run</c>, <c>rehearse</c>, and <c>run</c> CLI commands.</summary>
+/// <summary>Runner dependencies used by <c>dry-run</c>, <c>rehearse</c>, <c>run</c>, and <c>pick</c> CLI commands.</summary>
 public interface IRunnerCliServices
 {
     ITakeClock Clock { get; }
@@ -29,6 +30,9 @@ public interface IRunnerCliServices
     IShellRunner ShellRunner { get; }
     IHighlightOverlay HighlightOverlay { get; }
     TextReader Stdin { get; }
+
+    IUiaBackend UiaBackend => new InMemoryUiaBackend();
+    IPickInputSource PickInputSource => new ConsolePickInputSource();
 
     FfmpegInfo LocateFfmpeg(string? explicitPath = null) =>
         new FfmpegLocator().Locate(explicitPath);
@@ -84,6 +88,8 @@ public sealed class WindowsRunnerCliServices : IRunnerCliServices, IDisposable
     public IShellRunner ShellRunner { get; }
     public IHighlightOverlay HighlightOverlay { get; }
     public TextReader Stdin { get; }
+    public IUiaBackend UiaBackend => uia;
+    public IPickInputSource PickInputSource { get; } = new ConsolePickInputSource();
 
     public void Dispose() => uia.Dispose();
 }
