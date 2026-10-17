@@ -139,30 +139,59 @@ public static class PointerExecutor
 
                 var dir = v.GetOrDefault<string>("direction") ?? "down";
                 var amount = v.Get<Coord>("amount");
-                var delta = amount.Unit == CoordUnit.Px ? (int)Math.Round(amount.Value) : (int)Math.Round(amount.Value * 120);
-                var dx = dir switch { "right" => delta, "left" => -delta, _ => 0 };
-                var dy = dir switch { "up" => delta, "down" => -delta, _ => 0 };
-
-                var pos = ctx.Input.GetCursorPosition();
-                var cap = ctx.ToCapturePoint(pos);
-                ctx.Input.MouseWheel(dx, dy, pos);
-                ctx.Emit(new PointerWheelEvent
-                {
-                    T = ctx.Clock.Now,
-                    Step = stepId,
-                    Src = src,
-                    Dx = dx,
-                    Dy = dy,
-                    X = cap.X,
-                    Y = cap.Y,
-                    Sx = pos.X,
-                    Sy = pos.Y,
-                });
-
                 var dur = ctx.ScaleDuration(v.Has("duration") ? v.Get<double>("duration") : 0.3);
-                if (dur > 0) await ctx.Clock.DelayAsync(dur, ct).ConfigureAwait(false);
+                // The binder gives a bare number and `120px` the same Coord unit, so the syntax tells them apart:
+                // a bare number counts wheel notches (spec 01 §7.1).
+                var inPixels = stmt.Syntax.Terms.Any(t => t is Stagecraft.Lang.Syntax.UnitTerm { Kind: Stagecraft.Lang.Syntax.UnitKind.Dimension });
+                await ScrollAsync(dir, amount.Value, inPixels, dur, stepId, src, ctx, ct).ConfigureAwait(false);
                 break;
             }
+        }
+    }
+
+    /// <summary>
+    /// Sends the scroll as wheel steps (one per notch, or 120 px chunks) spread evenly over the duration, like a
+    /// real wheel, instead of one jump followed by a sleep.
+    /// </summary>
+    static async Task ScrollAsync(string dir, double amount, bool inPixels, double duration, string stepId, string src, RunnerExecutionContext ctx, CancellationToken ct)
+    {
+        const int WheelDelta = 120;
+        var total = inPixels ? (int)Math.Round(amount) : (int)Math.Round(amount * WheelDelta);
+        var steps = new List<int>();
+        for (var remaining = Math.Abs(total); remaining > 0; remaining -= WheelDelta)
+        {
+            steps.Add(Math.Min(WheelDelta, remaining));
+        }
+        if (steps.Count == 0)
+        {
+            if (duration > 0) await ctx.Clock.DelayAsync(duration, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var sign = total < 0 ? -1 : 1;
+        var interval = duration / steps.Count;
+        foreach (var step in steps)
+        {
+            await ctx.Safety.WaitIfPausedAsync(ct).ConfigureAwait(false);
+            var delta = step * sign;
+            var dx = dir switch { "right" => delta, "left" => -delta, _ => 0 };
+            var dy = dir switch { "up" => delta, "down" => -delta, _ => 0 };
+            var pos = ctx.Input.GetCursorPosition();
+            var cap = ctx.ToCapturePoint(pos);
+            ctx.Input.MouseWheel(dx, dy, pos);
+            ctx.Emit(new PointerWheelEvent
+            {
+                T = ctx.Clock.Now,
+                Step = stepId,
+                Src = src,
+                Dx = dx,
+                Dy = dy,
+                X = cap.X,
+                Y = cap.Y,
+                Sx = pos.X,
+                Sy = pos.Y,
+            });
+            if (interval > 0) await ctx.Clock.DelayAsync(interval, ct).ConfigureAwait(false);
         }
     }
 
@@ -193,9 +222,15 @@ public static class PointerExecutor
             ctx.CaptureBounds);
 
         var startTime = ctx.Clock.Now;
+        var pausedBefore = ctx.Safety.TotalPausedSeconds;
         for (var i = 0; i < samples.Count; i++)
         {
+            // Time spent paused (interference prompt) shifts the rest of the path, so resuming continues the glide
+            // at its normal pace instead of firing the overdue samples in a burst.
             await ctx.Safety.WaitIfPausedAsync(ct).ConfigureAwait(false);
+            var paused = ctx.Safety.TotalPausedSeconds;
+            startTime += paused - pausedBefore;
+            pausedBefore = paused;
             var sample = samples[i];
             if (i > 0)
             {

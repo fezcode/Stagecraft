@@ -8,6 +8,8 @@ public static class TimelineJsonContext
 {
     public static JsonSerializerOptions EventLineOptions { get; } = new()
     {
+        // Other tools may write events.jsonl with "type" anywhere in the object.
+        AllowOutOfOrderMetadataProperties = true,
         WriteIndented = false,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,

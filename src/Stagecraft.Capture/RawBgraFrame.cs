@@ -58,8 +58,12 @@ public sealed record RawBgraFrame(long QpcTimestamp, int Width, int Height, byte
     }
 
     /// <summary>Extracts a sub-rectangle for <c>capture region</c>.</summary>
-    public RawBgraFrame Crop(PixelRect rect)
+    public RawBgraFrame Crop(PixelRect rect) => Crop(rect, length => new byte[length]);
+
+    /// <summary>Extracts a sub-rectangle into a buffer from <paramref name="allocate"/> (e.g. a frame pool).</summary>
+    public RawBgraFrame Crop(PixelRect rect, Func<int, byte[]> allocate)
     {
+        ArgumentNullException.ThrowIfNull(allocate);
         ArgumentNullException.ThrowIfNull(Pixels);
         var x0 = Math.Clamp(rect.X, 0, Width);
         var y0 = Math.Clamp(rect.Y, 0, Height);
@@ -71,7 +75,7 @@ public sealed record RawBgraFrame(long QpcTimestamp, int Width, int Height, byte
             return this;
         }
 
-        var dst = new byte[w * h * 4];
+        var dst = allocate(w * h * 4);
         var rowBytes = w * 4;
         for (var row = 0; row < h; row++)
         {

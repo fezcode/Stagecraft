@@ -100,6 +100,10 @@ public sealed record KeyDownEvent : TakeEvent
     [JsonPropertyName("display")]
     public required string Display { get; init; }
 
+    /// <summary><c>show</c> or <c>hide</c> when the statement overrides the keycast setting; null otherwise.</summary>
+    [JsonPropertyName("keycast")]
+    public string? Keycast { get; init; }
+
     [JsonIgnore]
     public override string EventType => "key.down";
 }
@@ -118,6 +122,10 @@ public sealed record KeyUpEvent : TakeEvent
     [JsonPropertyName("display")]
     public required string Display { get; init; }
 
+    /// <summary><c>show</c> or <c>hide</c> when the statement overrides the keycast setting; null otherwise.</summary>
+    [JsonPropertyName("keycast")]
+    public string? Keycast { get; init; }
+
     [JsonIgnore]
     public override string EventType => "key.up";
 }
@@ -129,6 +137,10 @@ public sealed record TextTypedEvent : TakeEvent
 
     [JsonPropertyName("display")]
     public required string Display { get; init; }
+
+    /// <summary><c>show</c> or <c>hide</c> when the statement overrides the keycast setting; null otherwise.</summary>
+    [JsonPropertyName("keycast")]
+    public string? Keycast { get; init; }
 
     [JsonIgnore]
     public override string EventType => "text.typed";

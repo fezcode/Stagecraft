@@ -60,9 +60,56 @@ public sealed class RunnerExecutionContext : IDisposable
         TakeDirectory = takeDirectory ?? Path.Combine(Path.GetTempPath(), "stagecraft-take");
         RunId = runId ?? "0001";
         Speed = script.Header.Speed > 0 ? script.Header.Speed : 1.0;
-        Safety = new SafetyMonitor(Clock, InputTracker);
+        Safety = new SafetyMonitor(Clock, InputTracker)
+        {
+            // Whatever releases held inputs (panic, abort, cleanup), the event log records the release.
+            OnButtonReleased = (btn, pos) =>
+            {
+                var cap = ToCapturePoint(pos);
+                Emit(new PointerUpEvent { T = Clock.Now, Button = VirtualKeyMap.ButtonName(btn), X = cap.X, Y = cap.Y, Sx = pos.X, Sy = pos.Y });
+            },
+            OnKeyReleased = (key, vk) =>
+                Emit(new KeyUpEvent { T = Clock.Now, Key = key, Vk = vk, Display = KeyNames.Display(key) }),
+        };
 
         ApplyInitialSettings(script.Settings);
+    }
+
+    /// <summary>Every event as it happens, including those before t0 (the IPC stream uses it).</summary>
+    public Action<TakeEvent>? OnEventObserved { get; init; }
+
+    /// <summary>
+    /// When set (runs and rehearsals), events before <see cref="BeginTimeline"/> stay out of the timeline (run.log
+    /// and observer only). Contexts used directly (tests, dry-run) record from the start.
+    /// </summary>
+    public bool DeferEventsUntilTimeline { get; init; }
+
+    bool timelineBegun;
+
+    /// <summary>True once <c>take.begin</c> was emitted (or when events are not deferred).</summary>
+    public bool TimelineStarted => timelineBegun || !DeferEventsUntilTimeline;
+
+    /// <summary>The running capture, if any (for <c>idle</c>: time since the last content change).</summary>
+    public ICaptureSource? Capture { get; set; }
+
+    /// <summary>Starts the timeline with <c>take.begin</c>; events before it are kept out of events.jsonl.</summary>
+    public void BeginTimeline(TakeBeginEvent takeBegin)
+    {
+        ArgumentNullException.ThrowIfNull(takeBegin);
+        lock (sync)
+        {
+            if (timelineBegun) return;
+            timelineBegun = true;
+        }
+        Emit(takeBegin);
+    }
+
+    /// <summary>Seconds since the capture last saw a repaint, or null when no capture runs.</summary>
+    public double? SecondsSinceContentChange()
+    {
+        if (Capture?.LastContentChangeQpc is not { } qpc || !TimelineStarted) return null;
+        var changedAt = (double)(qpc - Clock.T0Qpc) / Clock.Frequency;
+        return Math.Max(0, Clock.Now - changedAt);
     }
 
     public BoundScript Script { get; }
@@ -105,6 +152,9 @@ public sealed class RunnerExecutionContext : IDisposable
         get { lock (sync) return [.. runLog]; }
     }
 
+    /// <summary>The target whose window is captured (the declared capture target, else the first target).</summary>
+    public string? CaptureTargetName => Script.Capture?.TargetName ?? Script.Targets.FirstOrDefault()?.Name;
+
     public int NextStepIndex() => Interlocked.Increment(ref stepCounter);
 
     public double ScaleDuration(double authoredSeconds) =>
@@ -134,14 +184,30 @@ public sealed class RunnerExecutionContext : IDisposable
         return $"{stmt.Span.Start.Line}:{stmt.Span.Start.Column}";
     }
 
+    /// <summary>
+    /// Records an event. The log is strictly ordered by <c>t</c>: an event stamped on another task an instant
+    /// before the last recorded one takes the last time (the difference is the few microseconds between reading the
+    /// clock and taking this lock). Events before <c>take.begin</c> (launch, placement, ready-wait, preflight) have
+    /// no place on the take's timeline: they go to run.log and the observer only.
+    /// </summary>
     public void Emit(TakeEvent evt)
     {
         ArgumentNullException.ThrowIfNull(evt);
         lock (sync)
         {
-            events.Add(evt);
+            if (!TimelineStarted)
+            {
+                runLog.Add($"[pre-t0 +{Clock.Elapsed.ToString("0.000", CultureInfo.InvariantCulture)}s] {evt.EventType}: "
+                           + System.Text.Json.JsonSerializer.Serialize(evt, Timeline.Serialization.TimelineJsonContext.EventLineOptions));
+            }
+            else
+            {
+                if (events.Count > 0 && evt.T < events[^1].T) evt = evt with { T = events[^1].T };
+                events.Add(evt);
+                OnEventEmitted?.Invoke(evt);
+            }
         }
-        OnEventEmitted?.Invoke(evt);
+        OnEventObserved?.Invoke(evt);
     }
 
     public void LogLine(string line)
@@ -177,7 +243,10 @@ public sealed class RunnerExecutionContext : IDisposable
             Script.Markers,
             ResolveRuntimeVariable,
             hwnd,
-            targetDecl);
+            targetDecl)
+        {
+            SecondsSinceContentChange = Capture is null ? null : SecondsSinceContentChange,
+        };
     }
 
     public static nint ParseHwnd(string? hwndText)
@@ -214,7 +283,7 @@ public sealed class RunnerExecutionContext : IDisposable
                 Selector = resolved.Description,
                 At = t,
                 Retries = resolved.Retries,
-                Element = resolved.Element,
+                Element = resolved.Element is { } el ? ResolvedElement.From(el) : null,
                 RectScreen = resolved.ScreenRect?.ToArray(),
                 RectCapture = capRect?.ToArray(),
                 Point = capPt.ToArray(),

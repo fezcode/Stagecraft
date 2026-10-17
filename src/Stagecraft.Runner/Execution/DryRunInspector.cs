@@ -55,6 +55,15 @@ public sealed class DryRunInspector(
 
     readonly IHighlightOverlay overlay = highlightOverlay ?? NullHighlightOverlay.Instance;
 
+    /// <summary>Called as each target is resolved (the IPC mode streams them).</summary>
+    public Action<DryRunEntry>? OnEntry { get; init; }
+
+    void Record(List<DryRunEntry> entries, DryRunEntry entry)
+    {
+        entries.Add(entry);
+        OnEntry?.Invoke(entry);
+    }
+
     public async Task<DryRunResult> RunAsync(Plan plan, bool highlight, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -89,18 +98,8 @@ public sealed class DryRunInspector(
                 }
                 if (target.Ready is { } readyCond)
                 {
-                    var rctx = new ResolveContext(
-                        "ready",
-                        target.Name,
-                        target.ReadyTimeout,
-                        winInfo.Bounds,
-                        winInfo.Dpi,
-                        new PixelPoint(0, 0),
-                        script.Markers,
-                        ctx.ResolveRuntimeVariable,
-                        RunnerExecutionContext.ParseHwnd(winInfo.Hwnd),
-                        target);
-                    _ = await conditionProbe.EvaluateAsync(readyCond, rctx, ct).ConfigureAwait(false);
+                    // Like a run: targets resolved before the app is ready would be wrong (or missing).
+                    await TargetReadiness.WaitAsync(target, readyCond, ctx, ct).ConfigureAwait(false);
                 }
             }
 
@@ -141,7 +140,14 @@ public sealed class DryRunInspector(
                 ctx.ApplySetStatement(stmt);
                 return;
             }
-            await InspectStatementAsync(stmt, node.Id, ctx, entries, highlight, ct).ConfigureAwait(false);
+            try
+            {
+                await InspectStatementAsync(stmt, node.Id, ctx, entries, highlight, ct).ConfigureAwait(false);
+            }
+            catch (RunnerException ex) when (ex.Span is null)
+            {
+                throw new RunnerException(ex.Code, ex.Message, stmt.Span);
+            }
             return;
         }
 
@@ -195,18 +201,10 @@ public sealed class DryRunInspector(
         bool highlight,
         CancellationToken ct)
     {
-        ResolvedTarget resolved;
-        try
-        {
-            resolved = await targetResolver.ResolveAsync(expr, rctx, ct).ConfigureAwait(false);
-        }
-        catch (RunnerException ex) when (ex.Span is null)
-        {
-            throw new RunnerException(ex.Code, ex.Message, null);
-        }
+        var resolved = await targetResolver.ResolveAsync(expr, rctx, ct).ConfigureAwait(false);
 
         var rect = resolved.ScreenRect ?? new PixelRect(resolved.ScreenPoint.X - 16, resolved.ScreenPoint.Y - 16, 32, 32);
-        entries.Add(new DryRunEntry(stepId, verb, src, resolved.Description, resolved.ScreenPoint, rect, resolved.Element));
+        Record(entries, new DryRunEntry(stepId, verb, src, resolved.Description, resolved.ScreenPoint, rect, resolved.Element));
         if (highlight)
         {
             await overlay.HighlightAsync(rect, resolved.Description, 0.25, ct).ConfigureAwait(false);
@@ -237,7 +235,7 @@ public sealed class DryRunInspector(
             PaddedRect p => $"rect padded {p.Padding}",
             _ => "rect",
         };
-        entries.Add(new DryRunEntry(stepId, verb, src, desc, center, rect, null));
+        Record(entries, new DryRunEntry(stepId, verb, src, desc, center, rect, null));
         if (highlight)
         {
             await overlay.HighlightAsync(rect, desc, 0.25, ct).ConfigureAwait(false);

@@ -15,6 +15,10 @@ public static class SelectorProposer
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(windowRoot);
 
+        // The hit element comes from its own UIA call (FromPoint), so it is never the same object as the node in
+        // the window snapshot: find that node by runtime id (or bounds + type + name + id), then compare references.
+        target = windowRoot.EnumerateDescendants().FirstOrDefault(n => n.IsSameElement(target)) ?? target;
+
         var visible = windowRoot.EnumerateDescendants().Where(n => !n.IsOffscreen).ToList();
         if (!visible.Contains(target))
         {
@@ -43,15 +47,13 @@ public static class SelectorProposer
             }
         }
 
-        // 3. Unique by AutomationId: ui#id or ui[id="..."]
+        // 3. Unique by AutomationId: ui[id="..."] (`#` after a selector is an index, never an id)
         if (!string.IsNullOrEmpty(target.AutomationId))
         {
             var sameId = visible.Where(n => string.Equals(n.AutomationId, target.AutomationId, StringComparison.Ordinal)).ToList();
             if (sameId.Count == 1 && ReferenceEquals(sameId[0], target))
             {
-                return IsSimpleIdent(target.AutomationId)
-                    ? $"ui#{target.AutomationId}"
-                    : $"ui[id=\"{Escape(target.AutomationId)}\"]";
+                return $"ui[id=\"{Escape(target.AutomationId)}\"]";
             }
         }
 
@@ -129,9 +131,7 @@ public static class SelectorProposer
             var byId = visible.Where(n => string.Equals(n.AutomationId, node.AutomationId, StringComparison.Ordinal)).ToList();
             if (byId.Count == 1 && ReferenceEquals(byId[0], node))
             {
-                return IsSimpleIdent(node.AutomationId)
-                    ? $"ui#{node.AutomationId}"
-                    : $"ui[id=\"{Escape(node.AutomationId)}\"]";
+                return $"ui[id=\"{Escape(node.AutomationId)}\"]";
             }
         }
         return null;

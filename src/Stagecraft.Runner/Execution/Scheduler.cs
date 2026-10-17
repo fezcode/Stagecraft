@@ -5,7 +5,6 @@ using Stagecraft.Lang.Formatting;
 using Stagecraft.Lang.Planning;
 using Stagecraft.Lang.Registry;
 using Stagecraft.Lang.Syntax;
-using Stagecraft.Runner.Fakes;
 using Stagecraft.Timeline.Events;
 
 namespace Stagecraft.Runner.Execution;
@@ -14,7 +13,7 @@ namespace Stagecraft.Runner.Execution;
 /// Walks a <see cref="Plan"/> on the take clock, executing scenes, sequences, <c>together</c> blocks,
 /// <c>repeat</c> blocks, <c>at</c> pins, and live/render statements (spec 02 §5.4).
 /// </summary>
-public sealed class Scheduler(RunnerExecutionContext context)
+public sealed partial class Scheduler(RunnerExecutionContext context)
 {
     int sceneIndex;
     bool skippingUntilCheckpoint;
@@ -29,6 +28,18 @@ public sealed class Scheduler(RunnerExecutionContext context)
         sceneIndex = 0;
         targetCheckpoint = fromCheckpoint;
         skippingUntilCheckpoint = !string.IsNullOrEmpty(fromCheckpoint);
+        if (skippingUntilCheckpoint)
+        {
+            var names = CheckpointNames(plan);
+            if (!names.Contains(fromCheckpoint!, StringComparer.Ordinal))
+            {
+                throw new RunnerException(
+                    "STG2201",
+                    names.Count == 0
+                        ? $"--from \"{fromCheckpoint}\": the script has no checkpoints"
+                        : $"--from \"{fromCheckpoint}\": no such checkpoint; the script has {string.Join(", ", names.Select(n => $"\"{n}\""))}");
+            }
+        }
 
         if (context.Script.Header.DefaultCursor is { } defaultCursor)
         {
@@ -39,12 +50,30 @@ public sealed class Scheduler(RunnerExecutionContext context)
         await context.StopTrackersAsync().ConfigureAwait(false);
     }
 
+    /// <summary>The names of the plan's <c>checkpoint</c> statements in document order (for <c>--from</c>).</summary>
+    public static IReadOnlyList<string> CheckpointNames(Plan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var names = new List<string>();
+        Collect(plan.Root);
+        return names;
+
+        void Collect(PlanNode node)
+        {
+            if (node.Statement is { Verb: "checkpoint" } stmt && stmt.Values.GetOrDefault<StringLiteral>("name") is { } name)
+            {
+                names.Add(name.Display);
+            }
+            foreach (var child in node.Children) Collect(child);
+        }
+    }
+
     async Task RunSequenceAsync(IReadOnlyList<PlanNode> nodes, CancellationToken ct)
     {
         // Async children share a token that is cancelled when the sequence fails, so they never outlive it.
         using var asyncCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var asyncTasks = new List<Task>();
-        var fakeClock = context.Clock as FakeClock;
+        var clock = context.Clock;
 
         try
         {
@@ -55,7 +84,7 @@ public sealed class Scheduler(RunnerExecutionContext context)
                 if (node.Async && node.Kind == PlanNodeKind.Action)
                 {
                     await ApplyPinIfNeededAsync(node.Statement, node.Id, ct).ConfigureAwait(false);
-                    fakeClock?.RegisterConcurrentWorkers(1);
+                    clock.RegisterConcurrentWorkers(1);
                     var token = asyncCts.Token;
                     var task = Task.Run(async () =>
                     {
@@ -71,7 +100,7 @@ public sealed class Scheduler(RunnerExecutionContext context)
                         }
                         finally
                         {
-                            fakeClock?.CompleteConcurrentWorker();
+                            clock.CompleteConcurrentWorker();
                         }
                     }, CancellationToken.None);
                     asyncTasks.Add(task);
@@ -197,8 +226,8 @@ public sealed class Scheduler(RunnerExecutionContext context)
             return;
         }
 
-        var fakeClock = context.Clock as FakeClock;
-        using var scope = fakeClock?.EnterConcurrentScope(node.Children.Count);
+        var clock = context.Clock;
+        using var scope = clock.EnterConcurrentScope(node.Children.Count);
         using var siblings = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = siblings.Token;
 
@@ -215,7 +244,7 @@ public sealed class Scheduler(RunnerExecutionContext context)
             }
             finally
             {
-                fakeClock?.CompleteConcurrentWorker();
+                clock.CompleteConcurrentWorker();
             }
         }, CancellationToken.None)).ToList();
 
@@ -276,7 +305,7 @@ public sealed class Scheduler(RunnerExecutionContext context)
                 Status = wasLate ? "late" : "ok",
             });
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             context.Emit(new StepEndEvent
             {
@@ -287,6 +316,9 @@ public sealed class Scheduler(RunnerExecutionContext context)
                 Label = stmt.Label,
                 Status = "failed",
             });
+            // Resolver and window-controller errors know nothing of the script: give them the statement's span so
+            // the message reads file:line:col (spec 02 §7).
+            if (ex is RunnerException { Span: null } re) throw new RunnerException(re.Code, re.Message, stmt.Span);
             throw;
         }
     }
@@ -324,74 +356,4 @@ public sealed class Scheduler(RunnerExecutionContext context)
         }
     }
 
-    void ExecuteControlStatement(BoundStatement stmt, string stepId)
-    {
-        var src = RunnerExecutionContext.FormatSrc(stmt);
-        switch (stmt.Verb)
-        {
-            case "set":
-                context.ApplySetStatement(stmt);
-                break;
-
-            case "log":
-            {
-                var msg = context.Interpolate(stmt.Values.Get<StringLiteral>("message"));
-                context.LogLine(msg);
-                context.Emit(new LogEvent
-                {
-                    T = context.Clock.Now,
-                    Step = stepId,
-                    Src = src,
-                    Message = msg,
-                });
-                break;
-            }
-
-            case "checkpoint":
-            {
-                var name = context.Interpolate(stmt.Values.Get<StringLiteral>("name"));
-                context.LogLine($"checkpoint: {name}");
-                break;
-            }
-
-            case "fail":
-            {
-                var msg = context.Interpolate(stmt.Values.Get<StringLiteral>("message"));
-                throw new RunnerException("STG2200", msg, stmt.Span);
-            }
-        }
-    }
-
-    async Task<bool> ApplyPinIfNeededAsync(BoundStatement? stmt, string stepId, CancellationToken ct)
-    {
-        if (stmt?.Pin is not { } pin) return false;
-        // `at` pin times are NOT scaled by speed (spec 01 §4)
-        var targetTime = pin.FromTakeStart ? pin.Seconds : context.CurrentSceneStart + pin.Seconds;
-        var now = context.Clock.Now;
-
-        if (now < targetTime - 1e-6)
-        {
-            await context.Clock.WaitUntilAsync(targetTime, ct).ConfigureAwait(false);
-            return false;
-        }
-
-        if (now > targetTime + 1e-3)
-        {
-            var lateness = now - targetTime;
-            var pinSyntax = stmt.Syntax.Pin is not null ? TermPrinter.Print(stmt.Syntax.Pin.Time) : $"{pin.Seconds:0.00}s";
-            var msg = $"`at {(pin.FromTakeStart ? "take " : "")}{pinSyntax}` started {lateness.ToString("0.00", CultureInfo.InvariantCulture)}s late (at {now.ToString("0.00", CultureInfo.InvariantCulture)}s)";
-            context.LogLine("warning STG0301: " + msg);
-            context.Emit(new WarningEvent
-            {
-                T = now,
-                Step = stepId,
-                Src = RunnerExecutionContext.FormatSrc(stmt),
-                Code = DiagnosticCodes.LatePin,
-                Message = msg,
-            });
-            return true;
-        }
-
-        return false;
-    }
 }

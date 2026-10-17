@@ -256,6 +256,12 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
     public WindowStateInfo? GetWindowState(string targetName) =>
         targets.TryGetValue(targetName, out var t) ? t.State : null;
 
+    public IReadOnlyList<string> GetTopLevelWindowTitles() =>
+        [.. api.EnumTopLevelWindows().Select(w => w.Title).Where(t => !string.IsNullOrWhiteSpace(t))];
+
+    public bool IsForeground(string targetName) =>
+        targets.TryGetValue(targetName, out var t) && api.GetForegroundWindow() == t.Hwnd;
+
     WindowStateInfo RegisterTarget(string name, TopLevelWindowRecord win, int? launchedRootPid, bool launchedByUs, SourceSpan? span)
     {
         if (!api.IsCurrentProcessElevated() && api.IsProcessElevated(win.Pid))
@@ -275,7 +281,8 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
             win.FileVersion,
             win.Pid,
             win.ExtendedBounds,
-            win.Dpi);
+            win.Dpi,
+            win.ClassName);
 
         targets[name] = new ManagedTarget(name, win.Hwnd, win.Pid, launchedRootPid, launchedByUs, state, span);
         return state;
@@ -303,7 +310,7 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
         var monitors = api.GetMonitors();
         if (monitors.Count == 0)
         {
-            return new MonitorDescriptor(1, @"\\.\DISPLAY1", true, new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1040), 96);
+            throw new RunnerException("STG2109", "No display monitors were found to place the window on.");
         }
         if (monitorRef is null || monitorRef.Primary)
         {
@@ -311,16 +318,20 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
         }
         if (monitorRef.Index is { } idx)
         {
-            return monitors.FirstOrDefault(m => m.Index == idx)
-                   ?? (idx >= 1 && idx <= monitors.Count ? monitors[idx - 1] : monitors[0]);
+            return monitors.FirstOrDefault(m => m.Index == idx) ?? throw MonitorNotFound($"monitor {idx}", monitors);
         }
         if (!string.IsNullOrEmpty(monitorRef.Device))
         {
             return monitors.FirstOrDefault(m => string.Equals(m.Device, monitorRef.Device, StringComparison.OrdinalIgnoreCase))
-                   ?? monitors[0];
+                   ?? throw MonitorNotFound($"monitor \"{monitorRef.Device}\"", monitors);
         }
-        return monitors[0];
+        return monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
     }
+
+    // Placing a window on a different monitor than the script asked for would record the wrong screen.
+    static RunnerException MonitorNotFound(string what, IReadOnlyList<MonitorDescriptor> monitors) =>
+        new("STG2109", $"{what} does not exist; available: " + string.Join(", ", monitors.Select(m =>
+            $"monitor {m.Index} {m.Device}{(m.IsPrimary ? " (primary)" : "")} {m.Bounds.Width}x{m.Bounds.Height}")));
 
     static bool MatchesWindow(TopLevelWindowRecord w, WindowMatch? match, IReadOnlySet<int>? allowedPids, Func<string, string?> interpolate)
     {

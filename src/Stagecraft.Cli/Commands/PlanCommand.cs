@@ -75,7 +75,7 @@ static class PlanCommand
         stdout.WriteLine(System.Text.Encoding.UTF8.GetString(stream.ToArray()));
     }
 
-    static void WriteNodeJson(Utf8JsonWriter w, PlanNode node, int depth)
+    internal static void WriteNodeJson(Utf8JsonWriter w, PlanNode node, int depth)
     {
         w.WriteStartObject();
         w.WriteString("id", node.Id);
@@ -94,7 +94,7 @@ static class PlanCommand
         foreach (var child in node.Children) WriteNodeJson(w, child, depth + 1);
     }
 
-    static void WriteEstimate(Utf8JsonWriter w, string name, Estimate e)
+    internal static void WriteEstimate(Utf8JsonWriter w, string name, Estimate e)
     {
         w.WriteStartObject(name);
         w.WriteNumber("lo", Math.Round(e.Lo, 4));
