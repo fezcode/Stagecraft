@@ -1,9 +1,22 @@
+using System.Globalization;
+using Stagecraft.Capture;
+using Stagecraft.Capture.Ffmpeg;
 using Stagecraft.Runner.Abstractions;
 using Stagecraft.Runner.Execution;
 using Stagecraft.Runner.Resolution;
 using Stagecraft.Runner.Win32;
+using Stagecraft.Timeline;
 
 namespace Stagecraft.Cli;
+
+public sealed record CaptureSessionRequest(
+    string TakeDirectory,
+    WindowStateInfo? TargetWindow,
+    FfmpegInfo Ffmpeg,
+    double Fps,
+    string EncoderMode,
+    bool WriteFrameIndex,
+    bool SavePreflightPng);
 
 /// <summary>Runner dependencies used by <c>dry-run</c>, <c>rehearse</c>, and <c>run</c> CLI commands.</summary>
 public interface IRunnerCliServices
@@ -16,6 +29,34 @@ public interface IRunnerCliServices
     IShellRunner ShellRunner { get; }
     IHighlightOverlay HighlightOverlay { get; }
     TextReader Stdin { get; }
+
+    FfmpegInfo LocateFfmpeg(string? explicitPath = null) =>
+        new FfmpegLocator().Locate(explicitPath);
+
+    ICaptureSource CreateCaptureSession(CaptureSessionRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        nint hwnd = 0;
+        if (request.TargetWindow?.Hwnd is { } hStr && hStr.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            _ = nint.TryParse(hStr.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out hwnd);
+        }
+
+        IFrameCaptureBackend backend = hwnd != 0
+            ? new Win32WindowCaptureBackend(hwnd)
+            : new Win32WindowCaptureBackend(request.TargetWindow?.Bounds ?? new PixelRect(0, 0, 1600, 960));
+
+        var encoder = new FfmpegVideoEncoder(request.Ffmpeg, request.EncoderMode);
+        return new CaptureSession(
+            backend,
+            encoder,
+            Clock,
+            new CaptureSessionOptions(
+                OutputDirectory: request.TakeDirectory,
+                Fps: request.Fps,
+                WriteFrameIndex: request.WriteFrameIndex),
+            savePreflightPng: request.SavePreflightPng);
+    }
 }
 
 /// <summary>Production Windows services backed by <see cref="SendInputDriver"/>, <see cref="Win32WindowController"/>, and <see cref="FlaUiaBackend"/>.</summary>

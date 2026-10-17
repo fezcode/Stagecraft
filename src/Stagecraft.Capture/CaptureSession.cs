@@ -20,7 +20,8 @@ public sealed class CaptureSession(
     IFrameCaptureBackend backend,
     IVideoEncoder encoder,
     ITakeClock clock,
-    CaptureSessionOptions options) : ICaptureSource
+    CaptureSessionOptions options,
+    bool savePreflightPng = false) : ICaptureSource
 {
     readonly List<(string Code, string Message)> warnings = [];
     FrameStamper? stamper;
@@ -38,6 +39,8 @@ public sealed class CaptureSession(
     public int DroppedFrames => stamper?.DroppedFrames ?? 0;
 
     public IReadOnlyList<(string Code, string Message)> CaptureWarnings => warnings;
+
+    public string? PreflightPngPath { get; private set; }
 
     public async Task<CapturedFrame> StartAndWaitFirstFrameAsync(CancellationToken ct = default)
     {
@@ -64,6 +67,13 @@ public sealed class CaptureSession(
         stamper.TrySubmitFrame(firstFrame, out _);
 
         Directory.CreateDirectory(options.OutputDirectory);
+        if (savePreflightPng)
+        {
+            var preflightPath = Path.Combine(options.OutputDirectory, "preflight.png");
+            PreflightSnapshot.SavePng(firstFrame, preflightPath);
+            PreflightPngPath = preflightPath;
+        }
+
         var videoPath = Path.Combine(options.OutputDirectory, options.VideoFileName);
         await encoder.StartAsync(initialWidth, initialHeight, options.Fps, videoPath, ct).ConfigureAwait(false);
 

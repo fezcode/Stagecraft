@@ -13,6 +13,8 @@ static class HelpText
           plan <script> [--json]                Print the timed plan: scenes, statements, estimated times
           dry-run <script> [--highlight]        Launch/attach targets and resolve every target without input
           rehearse <script> [--speed <n>]       Run live with input and no capture; logs step timings
+          run <script> [--out <dir>]            Drive the target application and record a take
+          takes [<dir>] [--json]                List recorded takes with status, duration and script
 
         Options:
           -h, --help       Show help (also: stagecraft <command> --help)
@@ -83,6 +85,37 @@ static class HelpText
               --from <checkpoint>  Skip live actions before `checkpoint "<name>"`
               --yes                Skip the pre-run confirmation prompt
               -h, --help           Show this help
+
+            """,
+        "run" => """
+            Usage: stagecraft run <script> [options]
+
+            Drives the target application through the script and records a take (`raw.mkv`, `events.jsonl`,
+            `take.json`, `resolved.json`, `script.stage`, `run.log`). Press Ctrl+Alt+Pause to abort.
+
+            Options:
+              --out <dir>                    Output directory for takes (default: takes/ next to script)
+              --from <checkpoint>            Skip live actions before `checkpoint "<name>"`
+              --seed <n>                     Random seed for human path jitter
+              --fps <n>                      Override capture frame rate (default: 60)
+              --encoder <auto|nvenc|amf|qsv|x264>  H.264 encoder selection
+              --ffmpeg <path>                Explicit path to ffmpeg.exe (>= 6.0)
+              --label <text>                 Optional label suffix on the take folder
+              --preflight                    Save preflight.png before recording window captures
+              --frame-index                  Write per-frame QPC index (frames.bin)
+              --yes                          Skip confirmation prompts
+              -h, --help                     Show this help
+
+            """,
+        "takes" => """
+            Usage: stagecraft takes [<dir>] [--json]
+
+            Lists recorded takes in <dir> (default: takes/) with their status, duration, frame count, and
+            script path.
+
+            Options:
+              --json       Machine-readable JSON output
+              -h, --help   Show this help
 
             """,
         _ => Root,

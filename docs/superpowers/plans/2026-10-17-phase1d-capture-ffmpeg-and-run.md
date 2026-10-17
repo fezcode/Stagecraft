@@ -205,8 +205,8 @@ surface capture & monitor crop, external `ffmpeg.exe` >= 6.0, xunit 2.9.3.
     positional argument.
   - Lists discovered takes with folder name, status, duration, fps, frames, and script path, or outputs JSON with `--json`.
 
-- [ ] **Step 1: Write failing tests in `RunAndTakesCliTests.cs`**
-- [ ] **Step 2: Run tests to verify they fail**
-- [ ] **Step 3: Implement `RunCommand`, `TakesCommand`, and update `CliApp`, `HelpText`, and `RunnerCliServices`**
-- [ ] **Step 4: Run tests to verify they pass; run `./build.ps1` to verify full build and publish**
-- [ ] **Step 5: Commit** — `Add run and takes CLI commands`
+- [x] **Step 1: Write failing tests in `RunAndTakesCliTests.cs`**
+- [x] **Step 2: Run tests to verify they fail**
+- [x] **Step 3: Implement `RunCommand`, `TakesCommand`, and update `CliApp`, `HelpText`, and `RunnerCliServices`**
+- [x] **Step 4: Run tests to verify they pass; run `./build.ps1` to verify full build and publish**
+- [x] **Step 5: Commit** — `Add run and takes CLI commands`

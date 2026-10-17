@@ -23,6 +23,8 @@ public sealed record RunOptions
     public double LeadInSeconds { get; init; } = 0.5;
     public string StagecraftVersion { get; init; } = "0.1.0";
     public bool WriteTakeFiles { get; init; } = true;
+    public Func<string, WindowStateInfo?, ICaptureSource>? CaptureFactory { get; init; }
+    public Func<string, bool>? ConfirmPreflight { get; init; }
 }
 
 public sealed record RunResult(
@@ -115,6 +117,7 @@ public sealed class RunOrchestrator(
         var status = TakeStatus.Complete;
         string? failureMessage = null;
         CaptureInfo? captureInfo = null;
+        ICaptureSource? activeCaptureSource = captureSource;
 
         try
         {
@@ -154,12 +157,22 @@ public sealed class RunOrchestrator(
             }
 
             // 2. Start capture, wait for first frame to set t0, then wait lead-in (spec 02 §4)
+            activeCaptureSource = captureSource ?? options.CaptureFactory?.Invoke(takeDir, capWin);
             long? firstFrameQpc = null;
-            if (captureSource is not null)
+            if (activeCaptureSource is not null)
             {
-                var firstFrame = await captureSource.StartAndWaitFirstFrameAsync(ct).ConfigureAwait(false);
+                var firstFrame = await activeCaptureSource.StartAndWaitFirstFrameAsync(ct).ConfigureAwait(false);
                 firstFrameQpc = firstFrame.QpcTimestamp;
-                ctx.CaptureBounds = captureSource.CaptureBounds;
+                ctx.CaptureBounds = activeCaptureSource.CaptureBounds;
+
+                var preflightPath = Path.Combine(takeDir, "preflight.png");
+                if (options.ConfirmPreflight is not null && File.Exists(preflightPath))
+                {
+                    if (!options.ConfirmPreflight(preflightPath))
+                    {
+                        throw new RunAbortedException(AbortReason.UserCancelled, $"Aborted after preflight snapshot inspection: {preflightPath}");
+                    }
+                }
             }
 
             clock.Start(firstFrameQpc);
@@ -254,10 +267,10 @@ public sealed class RunOrchestrator(
                     });
                 });
 
-            if (captureSource is not null)
+            if (activeCaptureSource is not null)
             {
-                try { await captureSource.StopAsync(CancellationToken.None).ConfigureAwait(false); } catch { /* ignore on teardown */ }
-                foreach (var (code, message) in captureSource.CaptureWarnings)
+                try { await activeCaptureSource.StopAsync(CancellationToken.None).ConfigureAwait(false); } catch { /* ignore on teardown */ }
+                foreach (var (code, message) in activeCaptureSource.CaptureWarnings)
                 {
                     ctx.Emit(new WarningEvent
                     {
@@ -266,13 +279,17 @@ public sealed class RunOrchestrator(
                         Message = message,
                     });
                 }
-                if (captureSource.DroppedFrames > 0)
+                if (activeCaptureSource.DroppedFrames > 0)
                 {
                     ctx.Emit(new CaptureDropEvent
                     {
                         T = clock.Now,
-                        Count = captureSource.DroppedFrames,
+                        Count = activeCaptureSource.DroppedFrames,
                     });
+                }
+                if (captureSource is null)
+                {
+                    try { await activeCaptureSource.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
                 }
             }
 
@@ -296,7 +313,7 @@ public sealed class RunOrchestrator(
         {
             Status = status,
             Clock = new ClockInfo("qpc", clock.Frequency, clock.T0Qpc),
-            Video = captureSource?.CompletedVideo,
+            Video = activeCaptureSource?.CompletedVideo,
             Capture = captureInfo,
             Targets = targetMetas,
             Duration = Math.Round(clock.Now, 4),

@@ -33,7 +33,8 @@ public static class CliApp
         string Name,
         IReadOnlyList<string> Flags,
         IReadOnlyList<string> ValueOptions,
-        Func<CommandArgs, TextWriter, TextWriter, IScriptFiles, IRunnerCliServices?, int> Run);
+        Func<CommandArgs, TextWriter, TextWriter, IScriptFiles, IRunnerCliServices?, int> Run,
+        bool RequireScriptFile = true);
 
     static readonly Command[] Commands =
     [
@@ -42,6 +43,8 @@ public static class CliApp
         new("plan", ["--json"], [], (a, o, e, f, _) => PlanCommand.Run(a, o, e, f)),
         new("dry-run", ["--highlight", "--yes"], [], (a, o, e, f, s) => RunWithServices(s, svc => DryRunCommand.Run(a, o, e, f, svc))),
         new("rehearse", ["--yes"], ["--speed", "--from"], (a, o, e, f, s) => RunWithServices(s, svc => RehearseCommand.Run(a, o, e, f, svc))),
+        new("run", ["--yes", "--preflight", "--frame-index"], ["--out", "--from", "--seed", "--fps", "--encoder", "--ffmpeg", "--label"], (a, o, e, f, s) => RunWithServices(s, svc => RunCommand.Run(a, o, e, f, svc))),
+        new("takes", ["--json"], [], (a, o, e, _, _) => TakesCommand.Run(a, o, e), RequireScriptFile: false),
     ];
 
     static int RunWithServices(IRunnerCliServices? provided, Func<IRunnerCliServices, int> action)
@@ -120,19 +123,19 @@ public static class CliApp
                 return ExitCodes.ScriptError;
             }
         }
-        if (script is null)
+        if (command.RequireScriptFile && script is null)
         {
             stderr.WriteLine($"stagecraft {command.Name}: missing <script>. Run 'stagecraft {command.Name} --help'.");
             return ExitCodes.ScriptError;
         }
         try
         {
-            if (!files.FileExists(script))
+            if (command.RequireScriptFile && !files.FileExists(script!))
             {
                 stderr.WriteLine($"stagecraft: file not found: {script}");
                 return ExitCodes.ScriptError;
             }
-            return command.Run(new CommandArgs(script, flags, options), stdout, stderr, files, runnerServices);
+            return command.Run(new CommandArgs(script ?? "", flags, options), stdout, stderr, files, runnerServices);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
