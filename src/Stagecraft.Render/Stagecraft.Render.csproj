@@ -8,4 +8,8 @@
     <ProjectReference Include="..\Stagecraft.Timeline\Stagecraft.Timeline.csproj" />
     <InternalsVisibleTo Include="Stagecraft.Render.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Bundled OFL fonts: every project that references Render gets them next to its executable. -->
+    <None Include="..\..\assets\fonts\*.*" Link="assets\fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
