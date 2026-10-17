@@ -33,6 +33,10 @@ public sealed class CaptureSession(
     readonly Lock pumpLock = new();
     readonly CancellationTokenSource captureLoopCts = new();
     readonly CancellationTokenSource abortCts = new();
+    readonly FrameBufferPool pool = (backend as IPooledFrameBackend)?.Buffers ?? FrameBufferPool.None;
+    RawBgraFrame? diffBaseline;
+    RawBgraFrame? preflightFrame;
+    long lastContentChangeQpc = long.MinValue;
     FrameStamper? stamper;
     Channel<byte[]>? queue;
     int initialWidth;
@@ -56,6 +60,15 @@ public sealed class CaptureSession(
 
     public string? PreflightPngPath { get; private set; }
 
+    public long? LastContentChangeQpc
+    {
+        get
+        {
+            var value = Interlocked.Read(ref lastContentChangeQpc);
+            return value == long.MinValue ? null : value;
+        }
+    }
+
     public CaptureInfo? Describe() => backend is IDescribedCaptureBackend described ? described.Describe() : null;
 
     public async Task<string?> CapturePreflightAsync(CancellationToken ct = default)
@@ -66,16 +79,22 @@ public sealed class CaptureSession(
         var path = Path.Combine(options.OutputDirectory, "preflight.png");
         PreflightSnapshot.SavePng(frame, path);
         PreflightPngPath = path;
+        // Kept: Windows.Graphics.Capture delivers frames only when the window repaints, so a static window may send
+        // nothing more while the user inspects the snapshot.
+        preflightFrame = frame;
         return path;
     }
 
     public async Task<CapturedFrame> StartAndWaitFirstFrameAsync(CancellationToken ct = default)
     {
-        var firstFrame = await WaitForFrameAsync(ct).ConfigureAwait(false);
+        var firstFrame = await WaitForFirstRecordingFrameAsync(ct).ConfigureAwait(false);
         initialWidth = firstFrame.Width;
         initialHeight = firstFrame.Height;
+        firstFrame = Accept(firstFrame);
         // Frames that arrive faster than ticks are simply superseded; the real back-pressure is the encoder queue.
-        stamper = new FrameStamper(firstFrame.QpcTimestamp, clock.Frequency, options.Fps, maxQueueDepth: 4096);
+        stamper = new FrameStamper(firstFrame.QpcTimestamp, clock.Frequency, options.Fps, maxQueueDepth: 4096,
+            onFrameReleased: f => pool.Release(f.Pixels),
+            onFrameEmitted: f => pool.AddRef(f.Pixels)); // each queued tick holds its buffer until encoded
         stamper.TrySubmitFrame(firstFrame, out _);
 
         Directory.CreateDirectory(options.OutputDirectory);
@@ -103,6 +122,54 @@ public sealed class CaptureSession(
         return new CapturedFrame(firstFrame.QpcTimestamp, initialWidth, initialHeight);
     }
 
+    /// <summary>
+    /// The first recorded frame: a fresh one when the window repaints soon, else the preflight frame re-stamped
+    /// now (nothing repainted since it was taken, so its pixels are still what the window shows).
+    /// </summary>
+    async Task<RawBgraFrame> WaitForFirstRecordingFrameAsync(CancellationToken ct)
+    {
+        if (preflightFrame is not { } kept) return await WaitForFrameAsync(ct).ConfigureAwait(false);
+        preflightFrame = null;
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed.TotalSeconds < 0.25)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (backend.TryCaptureFrame() is { } fresh)
+            {
+                pool.Release(kept.Pixels);
+                return fresh;
+            }
+            await Task.Delay(10, ct).ConfigureAwait(false);
+        }
+        return kept with { QpcTimestamp = Stopwatch.GetTimestamp() };
+    }
+
+    /// <summary>Letterboxes a resized frame and tracks content changes; the returned frame carries one buffer reference.</summary>
+    RawBgraFrame Accept(RawBgraFrame frame)
+    {
+        if (initialWidth > 0 && (frame.Width != initialWidth || frame.Height != initialHeight))
+        {
+            if (!resizeWarned)
+            {
+                resizeWarned = true;
+                warnings.Add(("STG0702", $"Target window resized during capture from {initialWidth}x{initialHeight} to {frame.Width}x{frame.Height}; letterboxing to initial canvas."));
+            }
+            var boxed = frame.LetterboxTo(initialWidth, initialHeight);
+            if (!ReferenceEquals(boxed.Pixels, frame.Pixels)) pool.Release(frame.Pixels);
+            frame = boxed;
+        }
+
+        if (ReferenceEquals(frame, diffBaseline)) return frame; // the same frame offered again: no new content
+        if (diffBaseline is null || !frame.Pixels.AsSpan().SequenceEqual(diffBaseline.Pixels))
+        {
+            Interlocked.Exchange(ref lastContentChangeQpc, frame.QpcTimestamp);
+        }
+        pool.Release(diffBaseline?.Pixels);
+        pool.AddRef(frame.Pixels);
+        diffBaseline = frame;
+        return frame;
+    }
+
     async Task<RawBgraFrame> WaitForFrameAsync(CancellationToken ct)
     {
         var watch = Stopwatch.StartNew();
@@ -128,22 +195,17 @@ public sealed class CaptureSession(
             if (stamper is null || queue is null) return;
             if (backend.TryCaptureFrame() is { } frame)
             {
-                if (frame.Width != initialWidth || frame.Height != initialHeight)
-                {
-                    if (!resizeWarned)
-                    {
-                        resizeWarned = true;
-                        warnings.Add(("STG0702", $"Target window resized during capture from {initialWidth}x{initialHeight} to {frame.Width}x{frame.Height}; letterboxing to initial canvas."));
-                    }
-                    frame = frame.LetterboxTo(initialWidth, initialHeight);
-                }
-                stamper.TrySubmitFrame(frame, out _);
+                stamper.TrySubmitFrame(Accept(frame), out _);
             }
 
             var nowQpc = clock.T0Qpc + (long)Math.Round(clock.Now * clock.Frequency);
             foreach (var stamped in stamper.EmitFramesUpTo(nowQpc))
             {
-                if (!queue.Writer.TryWrite(stamped.Frame.Pixels)) Interlocked.Increment(ref dropped);
+                if (!queue.Writer.TryWrite(stamped.Frame.Pixels))
+                {
+                    pool.Release(stamped.Frame.Pixels);
+                    Interlocked.Increment(ref dropped);
+                }
             }
         }
     }
@@ -175,7 +237,14 @@ public sealed class CaptureSession(
         {
             await foreach (var pixels in reader.ReadAllAsync(abortCts.Token).ConfigureAwait(false))
             {
-                await encoder.WriteFrameAsync(pixels, abortCts.Token).ConfigureAwait(false);
+                try
+                {
+                    await encoder.WriteFrameAsync(pixels, abortCts.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    pool.Release(pixels);
+                }
             }
         }
         catch (OperationCanceledException) when (abortCts.IsCancellationRequested)
