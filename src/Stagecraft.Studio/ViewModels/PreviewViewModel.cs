@@ -99,29 +99,115 @@ public sealed class PreviewViewModel : ObservableObject
         InvalidateCache();
     }
 
+    string? lastSyncedScriptText;
+
     public void SyncFromScript(EditorViewModel editor, TimelineViewModel timeline)
     {
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(timeline);
         if (manifest is not null) return; // Keep real take if attached
-
-        var synthEvents = new List<TakeEvent>
+        if (string.Equals(lastSyncedScriptText, editor.Text, StringComparison.Ordinal) && events.Count > 0)
         {
-            new PointerMoveEvent { T = 0.0, X = 180, Y = 140, Sx = 180, Sy = 140 },
-            new PointerMoveEvent { T = Math.Max(1.0, timeline.DurationSeconds * 0.5), X = 480, Y = 270, Sx = 480, Sy = 270 },
-            new PointerMoveEvent { T = Math.Max(2.0, timeline.DurationSeconds), X = 640, Y = 340, Sx = 640, Sy = 340 },
-        };
+            return;
+        }
+        lastSyncedScriptText = editor.Text;
 
+        var synthEvents = new List<TakeEvent>();
+
+        // 1. Emit slide directives from the checked script so EdlTimeline inserts animated Hero Slides
+        if (editor.LastCheckResult?.Script is { } script)
+        {
+            var slides = Stagecraft.Slides.Model.SlideParser.ExtractSlidesFromScript(script);
+            foreach (var slide in slides)
+            {
+                var args = new Dictionary<string, System.Text.Json.JsonElement>
+                {
+                    ["layout"] = System.Text.Json.JsonSerializer.SerializeToElement(slide.Layout),
+                };
+                foreach (var el in slide.Elements)
+                {
+                    if (!string.IsNullOrEmpty(el.Text))
+                    {
+                        args[el.Verb] = System.Text.Json.JsonSerializer.SerializeToElement(el.Text);
+                    }
+                    else if (el.Items.Count > 0)
+                    {
+                        args["bullets"] = System.Text.Json.JsonSerializer.SerializeToElement(el.Items);
+                    }
+                }
+                synthEvents.Add(new DirectiveEvent
+                {
+                    T = 0.0,
+                    Name = "slide",
+                    Duration = slide.DurationSeconds,
+                    Args = args,
+                });
+            }
+        }
+
+        // 2. Smooth 60 Hz pointer trajectory across the simulated app window (sidebar tab -> center pane drop target)
+        const double dragStart = 0.25;
+        const double dragEnd = 1.45;
+        for (var t = 0.0; t <= 4.0; t += 1.0 / 60.0)
+        {
+            double x;
+            double y;
+            if (t < dragStart)
+            {
+                x = 105;
+                y = 148;
+            }
+            else if (t <= dragEnd)
+            {
+                var u = (t - dragStart) / (dragEnd - dragStart);
+                var s = u * u * (3.0 - 2.0 * u); // smoothstep
+                var arc = Math.Sin(u * Math.PI) * -38.0;
+                x = 105 + (460 - 105) * s;
+                y = 148 + (265 - 148) * s + arc;
+            }
+            else if (t <= 2.4)
+            {
+                var u = (t - dragEnd) / (2.4 - dragEnd);
+                var s = u * u * (3.0 - 2.0 * u);
+                x = 460 + (580 - 460) * s;
+                y = 265 + (195 - 265) * s;
+            }
+            else
+            {
+                x = 580;
+                y = 195;
+            }
+
+            synthEvents.Add(new PointerMoveEvent
+            {
+                T = Math.Round(t, 4),
+                X = (int)Math.Round(x),
+                Y = (int)Math.Round(y),
+                Sx = (int)Math.Round(x),
+                Sy = (int)Math.Round(y),
+            });
+        }
+
+        synthEvents.Add(new PointerDownEvent { T = dragStart, X = 105, Y = 148, Button = "left" });
+        synthEvents.Add(new PointerUpEvent { T = dragEnd, X = 460, Y = 265, Button = "left" });
+        synthEvents.Add(new PointerDownEvent { T = 2.42, X = 580, Y = 195, Button = "left" });
+        synthEvents.Add(new PointerUpEvent { T = 2.50, X = 580, Y = 195, Button = "left" });
+
+        // 3. Map render directives (caption, zoom) into source time (offsetting by any leading slide duration)
+        var slideOffset = synthEvents.OfType<DirectiveEvent>().Where(d => d.Name == "slide").Sum(d => d.Duration ?? 0.0);
         foreach (var block in timeline.Blocks)
         {
+            var srcStart = Math.Max(0.0, block.StartSeconds - slideOffset);
+            var dur = Math.Max(0.25, block.EndSeconds - block.StartSeconds);
+
             if (string.Equals(block.Verb, "caption", StringComparison.OrdinalIgnoreCase))
             {
                 var text = ExtractQuotedString(block.Label) ?? block.Label;
                 synthEvents.Add(new DirectiveEvent
                 {
-                    T = block.StartSeconds,
+                    T = srcStart,
                     Name = "caption",
-                    Duration = Math.Max(0.1, block.EndSeconds - block.StartSeconds),
+                    Duration = dur,
                     Args = new Dictionary<string, System.Text.Json.JsonElement>
                     {
                         ["text"] = System.Text.Json.JsonSerializer.SerializeToElement(text),
@@ -129,19 +215,29 @@ public sealed class PreviewViewModel : ObservableObject
                     },
                 });
             }
-            else if (block.Verb.StartsWith("zoom", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(block.Verb, "zoom to", StringComparison.OrdinalIgnoreCase))
             {
                 synthEvents.Add(new DirectiveEvent
                 {
-                    T = block.StartSeconds,
+                    T = srcStart,
                     Name = "zoom to",
-                    Duration = Math.Max(0.1, block.EndSeconds - block.StartSeconds),
+                    Duration = dur,
                     Args = new Dictionary<string, System.Text.Json.JsonElement>
                     {
-                        ["factor"] = System.Text.Json.JsonSerializer.SerializeToElement(1.5),
-                        ["x"] = System.Text.Json.JsonSerializer.SerializeToElement(480.0),
-                        ["y"] = System.Text.Json.JsonSerializer.SerializeToElement(270.0),
+                        ["factor"] = System.Text.Json.JsonSerializer.SerializeToElement(1.6),
+                        ["x"] = System.Text.Json.JsonSerializer.SerializeToElement(460.0),
+                        ["y"] = System.Text.Json.JsonSerializer.SerializeToElement(265.0),
                     },
+                });
+            }
+            else if (string.Equals(block.Verb, "zoom out", StringComparison.OrdinalIgnoreCase))
+            {
+                synthEvents.Add(new DirectiveEvent
+                {
+                    T = srcStart,
+                    Name = "zoom out",
+                    Duration = dur,
+                    Args = new Dictionary<string, System.Text.Json.JsonElement>(),
                 });
             }
         }
@@ -346,23 +442,143 @@ public sealed class PreviewViewModel : ObservableObject
         Video = new VideoInfo("raw.mkv", 960, 540, 60.0, 300, "libx264", "yuv444p"),
     };
 
-    sealed class SyntheticPreviewFrameSource : IVideoFrameSource
+    sealed class SyntheticPreviewFrameSource(int width, int height) : IVideoFrameSource
     {
-        readonly RawCanvasFrame frame;
-
-        public SyntheticPreviewFrameSource(int width, int height)
-        {
-            Width = width;
-            Height = height;
-            frame = RawCanvasFrame.CreateSolid(width, height, 28, 24, 20);
-        }
-
-        public int Width { get; }
-        public int Height { get; }
+        public int Width { get; } = width;
+        public int Height { get; } = height;
         public double Fps => 60.0;
         public int FrameCount => 300;
-        public RawCanvasFrame GetFrameAtIndex(int frameIndex) => frame;
-        public RawCanvasFrame GetFrameAtTime(double seconds) => frame;
+
+        public RawCanvasFrame GetFrameAtIndex(int frameIndex) => GetFrameAtTime(frameIndex / Fps);
+
+        public RawCanvasFrame GetFrameAtTime(double seconds)
+        {
+            var info = new SKImageInfo(Width, Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var surface = SKSurface.Create(info);
+            var c = surface.Canvas;
+            c.Clear(new SKColor(17, 20, 28));
+
+            using var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
+            using var stroke = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f };
+            using var font = new SKFont(SKTypeface.Default, 13f);
+            using var smallFont = new SKFont(SKTypeface.Default, 11.5f);
+            using var titleFont = new SKFont(SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Bold), 12.5f);
+
+            // Top titlebar
+            fill.Color = new SKColor(24, 28, 39);
+            c.DrawRect(new SKRect(0, 0, Width, 34), fill);
+            fill.Color = new SKColor(148, 163, 184);
+            c.DrawText("clockt — workspace: production", 16, 22, SKTextAlign.Left, titleFont, fill);
+
+            // Left sidebar
+            fill.Color = new SKColor(20, 24, 34);
+            c.DrawRect(new SKRect(0, 34, 200, Height), fill);
+            stroke.Color = new SKColor(38, 45, 64);
+            c.DrawLine(200, 34, 200, Height, stroke);
+
+            var merged = seconds >= 1.45;
+            string[] tabs = merged
+                ? ["api + web (merged)", "worker", "tests"]
+                : ["api", "web", "worker", "tests"];
+
+            for (var i = 0; i < tabs.Length; i++)
+            {
+                var top = 52 + i * 42;
+                var rect = new SKRect(12, top, 188, top + 34);
+                var isSelected = i == 0 || (!merged && i == 1 && seconds >= 0.2 && seconds < 1.45);
+                fill.Color = isSelected ? new SKColor(79, 70, 229, 95) : new SKColor(30, 36, 50);
+                c.DrawRoundRect(rect, 6, 6, fill);
+                if (isSelected)
+                {
+                    stroke.Color = new SKColor(99, 102, 241);
+                    c.DrawRoundRect(rect, 6, 6, stroke);
+                }
+                fill.Color = new SKColor(241, 245, 249);
+                c.DrawText(tabs[i], 26, top + 22, SKTextAlign.Left, font, fill);
+            }
+
+            // Main terminal area
+            var paneArea = new SKRect(214, 48, Width - 14, Height - 14);
+            if (!merged)
+            {
+                DrawTerminalPane(c, paneArea, "pane: api — GET /health 200 OK", [
+                    "$ clockt serve --port 8080",
+                    "[06:20:01] INFO  api     GET /health 200 OK (1.2ms)",
+                    "[06:20:02] INFO  api     POST /v1/merge 200 OK (3.4ms)",
+                    "[06:20:03] INFO  worker  queue depth = 0, ready",
+                ], fill, stroke, font, smallFont);
+
+                // Drop target overlay while dragging
+                if (seconds >= 0.35 && seconds < 1.45)
+                {
+                    var dropZone = new SKRect(320, 160, 620, 360);
+                    fill.Color = new SKColor(99, 102, 241, 55);
+                    c.DrawRoundRect(dropZone, 10, 10, fill);
+                    stroke.Color = new SKColor(129, 140, 248, 220);
+                    c.DrawRoundRect(dropZone, 10, 10, stroke);
+                    fill.Color = new SKColor(224, 231, 255);
+                    c.DrawText("Drop onto middle to merge tabs", 470, 265, SKTextAlign.Center, titleFont, fill);
+                }
+            }
+            else
+            {
+                var midX = (paneArea.Left + paneArea.Right) * 0.5f;
+                var leftPane = new SKRect(paneArea.Left, paneArea.Top, midX - 6, paneArea.Bottom);
+                var rightPane = new SKRect(midX + 6, paneArea.Top, paneArea.Right, paneArea.Bottom);
+                DrawTerminalPane(c, leftPane, "pane 1: api (:8080)", [
+                    "$ clockt serve --port 8080",
+                    "[06:20:01] GET /health 200 OK",
+                    "[06:20:04] Tab merged without restart",
+                ], fill, stroke, font, smallFont);
+                DrawTerminalPane(c, rightPane, "pane 2: web (vite hmr)", [
+                    "$ npm run dev",
+                    "VITE v6.0 ready in 142 ms",
+                    "hmr update /src/App.tsx (merged)",
+                ], fill, stroke, font, smallFont);
+            }
+
+            using var snap = surface.Snapshot();
+            var bytes = new byte[Width * Height * 4];
+            var gc = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+            try
+            {
+                snap.ReadPixels(info, gc.AddrOfPinnedObject(), Width * 4, 0, 0);
+            }
+            finally
+            {
+                gc.Free();
+            }
+            return new RawCanvasFrame(Width, Height, bytes);
+        }
+
+        static void DrawTerminalPane(
+            SKCanvas c,
+            SKRect bounds,
+            string header,
+            string[] lines,
+            SKPaint fill,
+            SKPaint stroke,
+            SKFont font,
+            SKFont smallFont)
+        {
+            fill.Color = new SKColor(13, 16, 23);
+            c.DrawRoundRect(bounds, 8, 8, fill);
+            stroke.Color = new SKColor(45, 55, 72);
+            c.DrawRoundRect(bounds, 8, 8, stroke);
+
+            var hdrRect = new SKRect(bounds.Left, bounds.Top, bounds.Right, bounds.Top + 30);
+            fill.Color = new SKColor(26, 32, 44);
+            c.DrawRoundRect(hdrRect, 8, 8, fill);
+            fill.Color = new SKColor(56, 189, 248);
+            c.DrawText(header, bounds.Left + 14, bounds.Top + 20, SKTextAlign.Left, font, fill);
+
+            for (var i = 0; i < lines.Length; i++)
+            {
+                fill.Color = i == 0 ? new SKColor(74, 222, 128) : new SKColor(203, 213, 225);
+                c.DrawText(lines[i], bounds.Left + 14, bounds.Top + 56 + i * 24, SKTextAlign.Left, smallFont, fill);
+            }
+        }
+
         public void Dispose() { }
     }
 }

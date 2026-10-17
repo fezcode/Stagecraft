@@ -262,6 +262,12 @@ public sealed class Phase4StudioTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(0.75, vm.Preview.LastRenderedTimeSeconds, 2);
 
+        // Start playback and step a frame -> advances playhead and updates mode
+        window.StartPlaybackFromBeginning("Rehearse");
+        window.StepPlaybackFrame(0.5);
+        Assert.Equal(0.5, vm.Timeline.PlayheadSeconds, 2);
+        Assert.Equal("Rehearse", vm.RunControls.CurrentRunMode);
+
         window.Close();
     }
 }

@@ -7,7 +7,9 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Stagecraft.Render;
+using Stagecraft.Render.VideoIo;
 using Stagecraft.Studio.ViewModels;
 
 namespace Stagecraft.Studio.Views;
@@ -19,7 +21,11 @@ namespace Stagecraft.Studio.Views;
 /// </summary>
 public sealed class MainWindow : Window
 {
+    readonly DispatcherTimer playbackTimer;
+    bool updatingSliderFromCode;
+
     public StudioMainViewModel ViewModel { get; }
+    public Button PlayButton { get; }
     public Button RehearseButton { get; }
     public Button RecordButton { get; }
     public Button StopButton { get; }
@@ -49,29 +55,33 @@ public sealed class MainWindow : Window
         DataContext = viewModel;
 
         Title = "Stagecraft Studio";
-        Width = 1360;
-        Height = 860;
+        Width = 1420;
+        Height = 880;
         Background = new SolidColorBrush(Color.Parse("#0F1117"));
 
-        // 1. Top Toolbar
-        RehearseButton = CreateToolbarButton("Rehearse", "RehearseButton", "#1E293B");
-        RehearseButton.Click += (_, _) =>
+        playbackTimer = new DispatcherTimer
         {
-            ViewModel.RunControls.SimulateRunProgress("Rehearse", 1, 0.0);
-            RefreshUiFromViewModel();
+            Interval = TimeSpan.FromMilliseconds(33),
         };
+        playbackTimer.Tick += (_, _) => StepPlaybackFrame(1.0 / 30.0);
+
+        // 1. Top Toolbar
+        PlayButton = CreateToolbarButton("▶ Play", "PlayButton", "#0284C7");
+        PlayButton.Click += (_, _) => TogglePlayback("Preview");
+
+        RehearseButton = CreateToolbarButton("Rehearse", "RehearseButton", "#1E293B");
+        RehearseButton.Click += (_, _) => StartPlaybackFromBeginning("Rehearse");
 
         RecordButton = CreateToolbarButton("Record", "RecordButton", "#991B1B");
-        RecordButton.Click += (_, _) =>
-        {
-            ViewModel.RunControls.SimulateRunProgress("Record", 1, 0.0);
-            RefreshUiFromViewModel();
-        };
+        RecordButton.Click += (_, _) => StartPlaybackFromBeginning("Record");
 
         StopButton = CreateToolbarButton("Stop", "StopButton", "#334155");
         StopButton.Click += (_, _) =>
         {
+            playbackTimer.Stop();
+            PlayButton.Content = "▶ Play";
             ViewModel.RunControls.StopRun();
+            SetPlayhead(0.0);
             RefreshUiFromViewModel();
         };
 
@@ -107,7 +117,17 @@ public sealed class MainWindow : Window
         RenderButton = CreateToolbarButton("Render", "RenderButton", "#4F46E5");
         RenderButton.Click += (_, _) =>
         {
-            ViewModel.RenderQueue.EnqueueJob("takes/latest", ViewModel.Preview.PresetName, "mp4", "out/render.mp4");
+            var outDir = Path.Combine(ViewModel.Project.RootDirectory, "out");
+            Directory.CreateDirectory(outDir);
+            var pngPath = Path.Combine(outDir, "render-preview.png");
+            var frame = ViewModel.Preview.RenderFrameAt(ViewModel.Timeline.PlayheadSeconds);
+            using (var bmp = ToWriteableBitmap(frame))
+            {
+                bmp.Save(pngPath);
+            }
+
+            var job = ViewModel.RenderQueue.EnqueueJob("takes/latest", ViewModel.Preview.PresetName, "png", pngPath);
+            ViewModel.RenderQueue.UpdateJobStatus(job.Id, "Complete", 100.0);
             RefreshUiFromViewModel();
         };
 
@@ -127,6 +147,7 @@ public sealed class MainWindow : Window
             Margin = new Thickness(12, 8),
             Children =
             {
+                PlayButton,
                 RehearseButton,
                 RecordButton,
                 StopButton,
@@ -227,7 +248,7 @@ public sealed class MainWindow : Window
         {
             Name = "PreviewImage",
             Stretch = Stretch.Uniform,
-            Height = 200,
+            Height = 250,
         };
         AutomationProperties.SetAutomationId(PreviewImage, "PreviewImage");
 
@@ -314,7 +335,7 @@ public sealed class MainWindow : Window
         AutomationProperties.SetAutomationId(PlayheadSlider, "PlayheadSlider");
         PlayheadSlider.PropertyChanged += (_, e) =>
         {
-            if (e.Property == Avalonia.Controls.Primitives.RangeBase.ValueProperty)
+            if (e.Property == Avalonia.Controls.Primitives.RangeBase.ValueProperty && !updatingSliderFromCode)
             {
                 ViewModel.Timeline.PlayheadSeconds = PlayheadSlider.Value;
                 RefreshUiFromViewModel();
@@ -330,6 +351,15 @@ public sealed class MainWindow : Window
             Margin = new Thickness(12, 4),
         };
         AutomationProperties.SetAutomationId(TimelineListBox, "TimelineListBox");
+        TimelineListBox.SelectionChanged += (_, _) =>
+        {
+            var idx = TimelineListBox.SelectedIndex;
+            if (!playbackTimer.IsEnabled && idx >= 0 && idx < ViewModel.Timeline.Blocks.Count)
+            {
+                SetPlayhead(ViewModel.Timeline.Blocks[idx].StartSeconds + 0.05);
+                RefreshUiFromViewModel();
+            }
+        };
 
         var bottomPane = new StackPanel
         {
@@ -344,7 +374,7 @@ public sealed class MainWindow : Window
         // Main Workspace Grid
         var mainWorkspace = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("260,*,360"),
+            ColumnDefinitions = new ColumnDefinitions("260,*,440"),
         };
         Grid.SetColumn(leftPane, 0);
         Grid.SetColumn(centerGrid, 1);
@@ -366,6 +396,87 @@ public sealed class MainWindow : Window
 
         Content = rootGrid;
         RefreshUiFromViewModel();
+    }
+
+    public void StartPlaybackFromBeginning(string mode)
+    {
+        SetPlayhead(0.0);
+        ViewModel.RunControls.SimulateRunProgress(mode, 1, 0.0);
+        PlayButton.Content = "⏸ Pause";
+        playbackTimer.Start();
+        RefreshUiFromViewModel();
+    }
+
+    public void TogglePlayback(string mode)
+    {
+        if (playbackTimer.IsEnabled)
+        {
+            playbackTimer.Stop();
+            PlayButton.Content = "▶ Play";
+            ViewModel.RunControls.StopRun();
+            RefreshUiFromViewModel();
+            return;
+        }
+
+        if (ViewModel.Timeline.PlayheadSeconds >= ViewModel.Timeline.DurationSeconds - 0.05)
+        {
+            SetPlayhead(0.0);
+        }
+        ViewModel.RunControls.SimulateRunProgress(mode, 1, ViewModel.Timeline.PlayheadSeconds);
+        PlayButton.Content = "⏸ Pause";
+        playbackTimer.Start();
+        RefreshUiFromViewModel();
+    }
+
+    public void StepPlaybackFrame(double deltaSeconds)
+    {
+        var dur = Math.Max(0.5, ViewModel.Timeline.DurationSeconds);
+        var next = ViewModel.Timeline.PlayheadSeconds + deltaSeconds;
+        if (next >= dur)
+        {
+            playbackTimer.Stop();
+            PlayButton.Content = "▶ Play";
+            SetPlayhead(dur);
+            ViewModel.RunControls.StopRun();
+            RefreshUiFromViewModel();
+            return;
+        }
+
+        var activeBlockIdx = -1;
+        var activeLine = 1;
+        for (var i = 0; i < ViewModel.Timeline.Blocks.Count; i++)
+        {
+            var b = ViewModel.Timeline.Blocks[i];
+            if (next >= b.StartSeconds && next <= b.EndSeconds)
+            {
+                activeBlockIdx = i;
+                activeLine = b.SourceLine;
+                break;
+            }
+        }
+
+        SetPlayhead(next);
+        ViewModel.RunControls.SimulateRunProgress(ViewModel.RunControls.CurrentRunMode, activeLine, next);
+        RefreshUiFromViewModel();
+        if (activeBlockIdx >= 0 && activeBlockIdx < TimelineListBox.ItemCount)
+        {
+            TimelineListBox.SelectedIndex = activeBlockIdx;
+        }
+    }
+
+    void SetPlayhead(double seconds)
+    {
+        var clamped = Math.Clamp(seconds, 0.0, Math.Max(1.0, ViewModel.Timeline.DurationSeconds));
+        ViewModel.Timeline.PlayheadSeconds = clamped;
+        updatingSliderFromCode = true;
+        try
+        {
+            PlayheadSlider.Value = clamped;
+        }
+        finally
+        {
+            updatingSliderFromCode = false;
+        }
     }
 
     public void RefreshUiFromViewModel()
