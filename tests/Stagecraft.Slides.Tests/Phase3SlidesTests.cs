@@ -48,7 +48,7 @@ public sealed class Phase3SlidesTests
                     title "github.com/fezcode/clockt"
                     qr "https://github.com/fezcode/clockt"
                 }
-                slide feature 3s over position bottom height 34% {
+                slide feature 3s over position top height 40% {
                     title "Drag panes by their header"
                     bullets [ "Drop on any edge" ]
                 }
@@ -79,8 +79,8 @@ public sealed class Phase3SlidesTests
         Assert.Equal("https://github.com/fezcode/clockt", slides[3].FirstElement("qr")?.Text);
 
         Assert.True(slides[4].IsOverlay);
-        Assert.Equal("bottom", slides[4].OverlayPosition);
-        Assert.Equal(34.0, slides[4].OverlayHeightPercent, 2);
+        Assert.Equal("top", slides[4].OverlayPosition);
+        Assert.Equal(40.0, slides[4].OverlayHeightPercent, 2);
     }
 
     [Fact]

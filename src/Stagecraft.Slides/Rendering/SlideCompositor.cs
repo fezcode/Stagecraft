@@ -305,10 +305,10 @@ public static class SlideCompositor
             {
                 foreach (var el in slide.Elements)
                 {
-                    var fx = (float)((el.FreeXPercent ?? 50.0) / 100.0 * canvasWidth);
-                    var fy = (float)((el.FreeYPercent ?? 50.0) / 100.0 * canvasHeight);
-                    var fw = (float)((el.FreeWidthPercent ?? 40.0) / 100.0 * canvasWidth);
-                    var fh = (float)((el.FreeHeightPercent ?? 20.0) / 100.0 * canvasHeight);
+                    var fx = (float)((el.Placement?.XPercent ?? 50.0) / 100.0 * canvasWidth);
+                    var fy = (float)((el.Placement?.YPercent ?? 50.0) / 100.0 * canvasHeight);
+                    var fw = (float)((el.Placement?.WidthPercent ?? 40.0) / 100.0 * canvasWidth);
+                    var fh = (float)((el.Placement?.HeightPercent ?? 20.0) / 100.0 * canvasHeight);
                     var rect = new SKRect(fx - fw * 0.5f, fy - fh * 0.5f, fx + fw * 0.5f, fy + fh * 0.5f);
                     var state = SlideAnimationEngine.Evaluate(slide, el.Verb, el.Id, elapsedSeconds, slide.DurationSeconds);
 
@@ -379,9 +379,9 @@ public static class SlideCompositor
         var ty = slot.MidY + fontSize * 0.35f + state.OffsetY;
 
         canvas.Translate(tx, ty);
-        if (Math.Abs(state.RotationDegrees + element.RotateDegrees) > 0.01f)
+        if (Math.Abs(state.RotationDegrees + (element.Placement?.RotateDegrees ?? 0f)) > 0.01f)
         {
-            canvas.RotateDegrees(state.RotationDegrees + element.RotateDegrees);
+            canvas.RotateDegrees(state.RotationDegrees + (element.Placement?.RotateDegrees ?? 0f));
         }
         if (Math.Abs(state.ScaleX - 1f) > 0.001f || Math.Abs(state.ScaleY - 1f) > 0.001f)
         {
@@ -515,7 +515,7 @@ public static class SlideCompositor
         var alpha = (byte)Math.Clamp((int)(state.Opacity * 255), 0, 255);
         var r = new SKRect(slot.Left + state.OffsetX, slot.Top + state.OffsetY, slot.Right + state.OffsetX, slot.Bottom + state.OffsetY);
 
-        if (media.SoftShadow)
+        if ((media.Media?.Shadow != "none"))
         {
             using var shadowPaint = new SKPaint
             {
@@ -523,17 +523,17 @@ public static class SlideCompositor
                 IsAntialias = true,
                 ImageFilter = SKImageFilter.CreateDropShadowOnly(0, 10f, 18f, 18f, new SKColor(0, 0, 0, (byte)(alpha * 0.65f))),
             };
-            canvas.DrawRoundRect(r, media.RoundedRadius, media.RoundedRadius, shadowPaint);
+            canvas.DrawRoundRect(r, (media.Media?.Rounded ?? 12f), (media.Media?.Rounded ?? 12f), shadowPaint);
         }
 
         canvas.Save();
         using var clip = new SKPath();
-        clip.AddRoundRect(r, media.RoundedRadius, media.RoundedRadius);
+        clip.AddRoundRect(r, (media.Media?.Rounded ?? 12f), (media.Media?.Rounded ?? 12f));
         canvas.ClipPath(clip, SKClipOperation.Intersect, antialias: true);
 
         if (frameSource is not null)
         {
-            var t = media.TakeTimeSeconds ?? 0.0;
+            var t = media.Media?.TakeSeconds ?? 0.0;
             var raw = frameSource.GetFrameAtTime(t);
             var info = new SKImageInfo(raw.Width, raw.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
             using var bmp = new SKBitmap(info);
@@ -563,7 +563,7 @@ public static class SlideCompositor
 
         canvas.Restore();
         using var border = new SKPaint { Color = RenderTheme.ParseColor(theme.Accent, (byte)(alpha * 0.5f)), Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f, IsAntialias = true };
-        canvas.DrawRoundRect(r, media.RoundedRadius, media.RoundedRadius, border);
+        canvas.DrawRoundRect(r, (media.Media?.Rounded ?? 12f), (media.Media?.Rounded ?? 12f), border);
     }
 
     static void DrawSplitHalf(
