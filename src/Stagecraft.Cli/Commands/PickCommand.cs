@@ -56,12 +56,15 @@ static class PickCommand
             ? MarkersFileEditor.GetSidecarPath(scriptPath)
             : null;
 
+        // The crosshair + hovered-element overlay, when the overlay implementation can draw it (spec 02 §9).
+        using var pickOverlay = (services.HighlightOverlay as IPickOverlayFactory)?.CreatePickOverlay();
         var session = new PickSession(
             services.UiaBackend,
             services.HighlightOverlay,
             services.PickInputSource,
             services.Stdin,
-            stdout);
+            stdout,
+            pickOverlay);
 
         return session.Run(
             targetDecl.Name,

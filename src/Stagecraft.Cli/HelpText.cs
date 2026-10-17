@@ -113,10 +113,14 @@ static class HelpText
         "pick" => """
             Usage: stagecraft pick [--target <window>] [--script <script>]
 
-            Interactive console marker and UIA selector picker.
+            Interactive marker and UIA selector picker. F8, F9 and Esc are global hotkeys while picking,
+            so the target app can keep the focus; a crosshair and the hovered element's frame are drawn
+            on a click-through overlay (nothing is recorded).
             Hover over a point and press F8 to capture window-relative coordinates, F9 to capture the UIA
-            element under the cursor as the shortest unique selector, or Esc to finish.
-            Saves named markers into `<script>.markers.stage` (sorted and formatted).
+            element under the cursor as the shortest unique selector, or Esc to finish. Points and
+            elements outside the target window are refused (STG2110).
+            Saves named markers into `<script>.markers.stage`: only that marker line is written; comments
+            and other lines are kept, and new markers are inserted in sorted order.
 
             Options:
               --target <window>  Target window name or title
