@@ -12,6 +12,12 @@ public sealed record RunMessage(string Kind, JsonElement Body)
 
     public int? Int(string name) => Body.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
 
+    /// <summary>A nested object as its own message (e.g. the take event inside an <c>event</c> message).</summary>
+    public RunMessage? Object(string name) =>
+        Body.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object
+            ? new RunMessage(v.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "", v)
+            : null;
+
     public double? Number(string name) => Body.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
 }
 

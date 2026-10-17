@@ -396,12 +396,12 @@ internal sealed class ScriptPage : IStudioPage
         switch (m.Kind)
         {
             case "step":
-                if (m.String("phase") == "begin" || m.String("status") is null) editor.ShowRunLine(m.Int("line"));
-                if (m.String("status") is "failed" or "error") Log($"Line {m.Int("line")}: {m.String("message") ?? "step failed"}", p => p.Error);
+                if (m.String("state") == "begin") editor.ShowRunLine(m.Int("line"));
+                else if (m.String("status") == "failed") Log($"Line {m.Int("line")}: {m.String("verb")} failed", p => p.Error);
                 if (m.Number("t") is { } t) playheadLabel.Text = Ui.Seconds(t);
                 break;
             case "phase":
-                Log(Capitalise(m.String("name") ?? m.String("phase") ?? ""), p => p.TextButton);
+                Log(Capitalise(m.String("phase") ?? ""), p => p.TextButton);
                 break;
             case "preflight":
                 _ = AskPreflightAsync(m.String("path"));
@@ -409,14 +409,15 @@ internal sealed class ScriptPage : IStudioPage
             case "paused":
                 _ = AskResumeAsync(m.String("reason") ?? "The run paused.");
                 break;
-            case "event" when m.String("kind") is "warning" or "error":
-                Log(m.String("message") ?? "", m.String("kind") == "error" ? p => p.Error : p => p.Warn);
+            case "event" when m.Object("event") is { Kind: "warning" or "error" } e:
+                Log($"{e.String("code")}  {e.String("message")}".Trim(), e.Kind == "error" ? p => p.Error : p => p.Warn);
                 break;
             case "done":
                 OnRunDone(m);
                 break;
-            case "output" when m.String("stream") == "stderr":
-                Log(m.String("text") ?? "", p => p.Warn);
+            case "output":
+                // Human text from the CLI (stderr), as it would print on a console.
+                Log(m.String("text") ?? "", p => p.Muted);
                 break;
         }
     }
@@ -484,7 +485,7 @@ internal sealed class ScriptPage : IStudioPage
         var status = m.String("status") ?? "done";
         var take = m.String("take");
         var message = m.String("message");
-        Func<Palette, string> colour = status is "complete" or "ok" or "passed" ? p => p.Ok : status == "aborted" ? p => p.Warn : p => p.Error;
+        Func<Palette, string> colour = status == "complete" ? p => p.Ok : status == "aborted" ? p => p.Warn : p => p.Error;
         Log(message is null ? Capitalise(status) : $"{Capitalise(status)}: {message}", colour);
         if (take is not null)
         {
@@ -503,7 +504,14 @@ internal sealed class ScriptPage : IStudioPage
         if (window.Dialogs.IsOpen) window.Dialogs.Answer(null);
         editor.ShowRunLine(null);
         Restore();
-        window.Notice(code == 0 ? "Run finished." : $"Run ended with exit code {code}.", problem: code != 0);
+        window.Notice(code switch
+        {
+            0 => "Run finished.",
+            1 => "The script has errors; nothing ran.",
+            3 => "Run stopped.",
+            4 => "The run could not start here (FFmpeg, capture or the window); see the run log.",
+            _ => "The run failed; see the run log.",
+        }, problem: code is not 0 and not 3);
         window.Session.NotifyTakesChanged();
         BuildActions();
         window.RefreshHeader();

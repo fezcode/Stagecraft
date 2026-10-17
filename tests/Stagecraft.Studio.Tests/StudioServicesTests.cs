@@ -113,4 +113,33 @@ public sealed class StudioServicesTests : IDisposable
         Assert.Equal(TimelineTrack.Input, model.Hit(TimelineTrack.Input, 0.82, 0.05)?.Track);
         Assert.Null(model.Hit(TimelineTrack.Input, 1.5, 0.05));
     }
+
+    [Fact]
+    public async Task The_real_cli_speaks_the_protocol_for_a_script_that_does_not_check()
+    {
+        // A script error ends the run before anything launches, so no input is driven and no window opens.
+        var cli = Tools.FindStagecraft();
+        if (cli is null) Assert.Skip("stagecraft.exe has not been built in this checkout.");
+        Directory.CreateDirectory(root);
+        var script = Path.Combine(root, "broken.stage");
+        File.WriteAllText(script, "wiat 1s\n");
+        using var runs = new RunService();
+        var messages = new List<RunMessage>();
+        var exited = new TaskCompletionSource<int>();
+        runs.Message += m => { lock (messages) messages.Add(m); };
+        runs.Exited += code => exited.TrySetResult(code);
+
+        runs.Start(cli, RunMode.DryRun, script, root);
+        var code = await exited.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, code);
+        lock (messages)
+        {
+            var protocol = messages.Where(m => m.Kind != "output").ToList();
+            Assert.Equal("hello", protocol.First().Kind);
+            var done = Assert.Single(protocol, m => m.Kind == "done");
+            Assert.Equal(1, done.Int("exitCode"));
+            Assert.Contains("broken.stage", done.String("message") ?? "", StringComparison.Ordinal);
+        }
+    }
 }
