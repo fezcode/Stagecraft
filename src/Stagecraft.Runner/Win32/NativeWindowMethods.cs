@@ -86,6 +86,8 @@ public sealed partial class Win32WindowInterop : IWindowInterop
     const uint Th32csSnapProcess = 0x00000002;
     const uint AsfwAny = 0xFFFFFFFF;
 
+    readonly ProcessMetadataCache processes = ProcessMetadataCache.CreateSystem();
+
     delegate bool EnumWindowsProc(nint hwnd, nint lParam);
     delegate bool MonitorEnumProc(nint hMonitor, nint hdcMonitor, ref NativeRect lprcMonitor, nint dwData);
 
@@ -245,26 +247,7 @@ public sealed partial class Win32WindowInterop : IWindowInterop
             var cls = cLen > 0 ? new string(classBuf, 0, cLen) : "";
             _ = GetWindowThreadProcessId(hwnd, out var pidU);
             var pid = (int)pidU;
-
-            string procName = "";
-            string? exePath = null;
-            string? fileVersion = null;
-            try
-            {
-                using var proc = Process.GetProcessById(pid);
-                procName = proc.ProcessName + ".exe";
-                exePath = proc.MainModule?.FileName;
-                if (exePath is not null && File.Exists(exePath))
-                {
-                    fileVersion = FileVersionInfo.GetVersionInfo(exePath).FileVersion;
-                }
-            }
-#pragma warning disable CA1031
-            catch
-#pragma warning restore CA1031
-            {
-                // Protected or exiting process
-            }
+            var meta = processes.Get(pid);
 
             var ext = GetExtendedFrameBounds(hwnd);
             var dpi = GetWindowDpi(hwnd);
@@ -272,9 +255,9 @@ public sealed partial class Win32WindowInterop : IWindowInterop
                 hwnd,
                 title,
                 cls,
-                procName,
-                exePath,
-                fileVersion,
+                meta.ProcessName,
+                meta.ExePath,
+                meta.FileVersion,
                 pid,
                 ext,
                 dpi,
@@ -283,6 +266,7 @@ public sealed partial class Win32WindowInterop : IWindowInterop
             return true;
         }, nint.Zero);
 
+        processes.Prune(results.Select(r => r.Pid));
         return results;
     }
 
@@ -302,12 +286,17 @@ public sealed partial class Win32WindowInterop : IWindowInterop
                     (info.Flags & 1) != 0,
                     info.Monitor.ToPixelRect(),
                     info.Work.ToPixelRect(),
-                    96));
+                    GetDpiForMonitor(hMon, MdtEffectiveDpi, out var dpiX, out _) == 0 && dpiX > 0 ? (int)dpiX : 96));
             }
             return true;
         }, nint.Zero);
         return list;
     }
+
+    const int MdtEffectiveDpi = 0;
+
+    [LibraryImport("shcore.dll")]
+    private static partial int GetDpiForMonitor(nint hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
     public int StartProcess(string exePath, string? arguments, string? workingDirectory, IReadOnlyDictionary<string, string> env)
     {
