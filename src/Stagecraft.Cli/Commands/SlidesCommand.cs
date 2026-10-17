@@ -19,7 +19,8 @@ static class SlidesCommand
             return ExitCodes.ScriptError;
         }
 
-        var slides = SlideParser.ExtractSlidesFromScript(checkedScript.Script);
+        var parseWarnings = new List<string>();
+        var slides = SlideParser.ExtractSlidesFromScript(checkedScript.Script, files, parseWarnings);
         if (slides.Count == 0)
         {
             stderr.WriteLine($"stagecraft slides: no slides found in '{args.Script}'.");
@@ -47,12 +48,29 @@ static class SlidesCommand
                 width = w;
                 height = h;
             }
+            else
+            {
+                stderr.WriteLine($"stagecraft slides: --size expects <W>x<H>, got '{sizeOpt}'.");
+                return ExitCodes.ScriptError;
+            }
+        }
+
+        var stepFps = 0.0;
+        if (args.TryGetOption("--steps", out var stepsOpt) &&
+            (!double.TryParse(stepsOpt, NumberStyles.Float, CultureInfo.InvariantCulture, out stepFps) || stepFps <= 0 || stepFps > 120))
+        {
+            stderr.WriteLine($"stagecraft slides: --steps expects a frame rate between 1 and 120, got '{stepsOpt}'.");
+            return ExitCodes.ScriptError;
         }
 
         var exportPng = args.Has("--png") || !args.Has("--pdf");
         var exportPdf = args.Has("--pdf");
 
-        var result = SlideExporter.ExportDeck(slides, outDir, width, height, theme, exportPng, exportPdf);
+        var result = SlideExporter.ExportDeck(slides, outDir, width, height, theme, exportPng, exportPdf, stepFps);
+        foreach (var warning in parseWarnings.Concat(result.Warnings))
+        {
+            stderr.WriteLine($"warning: {warning}");
+        }
         stdout.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"Exported {slides.Count} slide(s) ({width}x{height}, theme={theme}) -> {outDir}"));

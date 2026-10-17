@@ -158,15 +158,18 @@ static class HelpText
 
             """,
         "slides" => """
-            Usage: stagecraft slides <script> [--png] [--pdf] [--theme <name>] [--size <WxH>] [--out <dir>]
+            Usage: stagecraft slides <script> [--png] [--pdf] [--steps <fps>] [--theme <name>] [--size <WxH>] [--out <dir>]
 
-            Exports every `slide` block in a .stage script to settled PNG images and/or a multi-page
-            handout PDF.
+            Exports every `slide` block in a .stage script (and `deck` imports) to PNG images of each
+            slide's settled final state and/or a multi-page handout PDF. Layout and asset problems
+            (auto-shrunk or truncated text, missing logos/images/icons, unknown words) are printed
+            as warnings.
 
             Options:
               --png          Export settled PNG images (default when --pdf is not specified)
               --pdf          Export multi-page handout PDF (slides-handout.pdf)
-              --theme <name> Theme override (midnight, daylight, cyberpunk, paper, terminal)
+              --steps <fps>  Also export every animation step at <fps> frames per second
+              --theme <name> Theme override (midnight, daylight, mono, sakura, phosphor, or a theme .json)
               --size <WxH>   Canvas size override (default: 1920x1080)
               --out <dir>    Output directory (default: slides-out/ next to script)
               -h, --help     Show this help
