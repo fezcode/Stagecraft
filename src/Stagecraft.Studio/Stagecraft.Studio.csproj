@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>Stagecraft.Studio</RootNamespace>
+    <AssemblyName>Stagecraft.Studio</AssemblyName>
+    <ApplicationIcon>..\..\assets\icon\stagecraft.ico</ApplicationIcon>
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Win32" />
+    <ProjectReference Include="..\Stagecraft.Lang\Stagecraft.Lang.csproj" />
+    <ProjectReference Include="..\Stagecraft.Timeline\Stagecraft.Timeline.csproj" />
+    <ProjectReference Include="..\Stagecraft.Runner\Stagecraft.Runner.csproj" />
+    <ProjectReference Include="..\Stagecraft.Capture\Stagecraft.Capture.csproj" />
+    <ProjectReference Include="..\Stagecraft.Render\Stagecraft.Render.csproj" />
+    <ProjectReference Include="..\Stagecraft.Slides\Stagecraft.Slides.csproj" />
+    <InternalsVisibleTo Include="Stagecraft.Studio.Tests" />
+  </ItemGroup>
+</Project>

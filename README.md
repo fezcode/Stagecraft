@@ -19,7 +19,7 @@ event log, and renders the final video: a vector cursor that rotates toward wher
 zooms, keycast and captions, privacy redaction, transitions, and PowerPoint-grade animated hero slides. A desktop
 studio (Avalonia) lets you write, pick, rehearse, record, scrub a live preview and render.
 
-**Status:** phase 1 in progress — the `.stage` language and the CLI (`check`, `fmt`, `plan`). The specs:
+**Status:** Phases 1–4 implemented — `.stage` language, runner & raw recording, renderer (cursor tilt, camera springs, EDL, effects), animated hero slides, CLI (`check`, `fmt`, `plan`, `dry-run`, `rehearse`, `run`, `takes`, `pick`, `render`, `slides`), and the `Stagecraft.Studio` desktop app. The specs:
 
 | Spec | Topic |
 |---|---|
@@ -35,9 +35,16 @@ Everything the parser and checker accept: [docs/language-reference.md](docs/lang
 Editor highlighting: [syntaxes/stage.tmLanguage.json](syntaxes/stage.tmLanguage.json) (TextMate grammar).
 
 ```powershell
-stagecraft check demo.stage    # diagnostics with positions, codes and fixes
-stagecraft fmt demo.stage      # canonical formatting (keeps comments)
-stagecraft plan demo.stage     # the timed plan: scenes, statements, estimated times
+stagecraft check demo.stage                        # diagnostics with positions, codes and fixes
+stagecraft fmt demo.stage                          # canonical formatting (keeps comments)
+stagecraft plan demo.stage                         # the timed plan: scenes, statements, estimated times
+stagecraft dry-run demo.stage --highlight --yes    # verify targets and conditions without input
+stagecraft rehearse demo.stage --speed 2 --yes     # drive the target app without recording
+stagecraft run demo.stage --yes                    # record raw take (raw.mp4 + events.jsonl + take.json)
+stagecraft takes                                   # list recorded takes
+stagecraft pick --target "clockt"                  # inspect UI Automation elements and save markers
+stagecraft render takes/latest --preset screen-studio -o out/demo.mp4
+stagecraft slides demo.stage --format png -o out/slides
 ```
 
 ## Build
@@ -45,7 +52,7 @@ stagecraft plan demo.stage     # the timed plan: scenes, statements, estimated t
 Requires the .NET 10 SDK (pinned in `global.json`) on Windows.
 
 ```powershell
-dotnet test                 # unit tests (tests that move the real mouse are opt-in: Category=RealScreen)
-./build.ps1                 # build, test and publish the self-contained CLI to dist/win-x64
+dotnet test                 # unit & headless UI tests (real-mouse tests are opt-in: Category=RealScreen)
+./build.ps1                 # build, test and publish CLI + Studio to dist/win-x64
 ./installer.ps1 -SkipBuild  # Forge installer → dist/installer/Stagecraft-Setup-<version>.exe
 ```

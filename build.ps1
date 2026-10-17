@@ -42,13 +42,14 @@ if (-not $SkipTests) {
     Write-Host "`nSkipping tests (-SkipTests)" -ForegroundColor DarkGray
 }
 
-Write-Host "`nPublishing stagecraft for $Rid..." -ForegroundColor Cyan
+Write-Host "`nPublishing stagecraft and Stagecraft.Studio for $Rid..." -ForegroundColor Cyan
 $pubDir = Join-Path $PSScriptRoot "dist\$Rid"
 $exe = Join-Path $pubDir 'stagecraft.exe'
+$studioExe = Join-Path $pubDir 'Stagecraft.Studio.exe'
 # Only the copy being replaced needs to exit. Other installed copies stay running.
-$running = @(Get-Process -Name stagecraft -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+$running = @(Get-Process -Name stagecraft, Stagecraft.Studio -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -or $_.Path -eq $studioExe })
 if ($running.Count) {
-    Write-Host "Stopping $($running.Count) stagecraft process(es) running from $pubDir. A recording in progress from this copy is aborted." -ForegroundColor Yellow
+    Write-Host "Stopping $($running.Count) Stagecraft process(es) running from $pubDir. A recording in progress from this copy is aborted." -ForegroundColor Yellow
     $running | Stop-Process -Force
     foreach ($process in $running) { $process.WaitForExit() }
 }
@@ -62,13 +63,25 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+dotnet publish src\Stagecraft.Studio -c $Config -r $Rid --self-contained `
+    -p:PublishSingleFile=false -p:DebugType=embedded `
+    -p:PublishReadyToRun=true `
+    -o $pubDir --nologo
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "STUDIO PUBLISH FAILED - binary at $studioExe is STALE." -ForegroundColor Red
+    exit $LASTEXITCODE
+}
+
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE.txt') -Destination $pubDir -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets/icon/stagecraft.ico') -Destination (Join-Path $pubDir 'app.ico') -Force
+$assetsDir = Join-Path $PSScriptRoot 'assets'
+if (Test-Path -LiteralPath $assetsDir) { Copy-Item -LiteralPath $assetsDir -Destination $pubDir -Recurse -Force }
 $reference = Join-Path $PSScriptRoot 'docs/language-reference.md'
 if (Test-Path -LiteralPath $reference) { Copy-Item -LiteralPath $reference -Destination $pubDir -Force }
 $syntaxes = Join-Path $PSScriptRoot 'syntaxes'
 if (Test-Path -LiteralPath $syntaxes) { Copy-Item -LiteralPath $syntaxes -Destination $pubDir -Recurse -Force }
 
 if (-not (Test-Path $exe)) { throw "stagecraft.exe missing from $pubDir" }
+if (-not (Test-Path $studioExe)) { throw "Stagecraft.Studio.exe missing from $pubDir" }
 Write-Host "`nDone. Output: $pubDir" -ForegroundColor Green
 Write-Host "  version: $(& $exe --version)"

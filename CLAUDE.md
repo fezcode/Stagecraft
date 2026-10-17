@@ -38,9 +38,23 @@ zooms, keycast, captions, effects, animated hero slides). A desktop Studio (Aval
   rawvideo stdin pipe, `Win32WindowCaptureBackend` window-only/monitor/region capture with OS cursor excluded,
   `PreflightSnapshot` zero-dependency PNG writer, and `CaptureSession`), plus CLI commands `stagecraft run` and
   `stagecraft takes [--json]`.
-- **Next:** write and implement plan 1e (`samples/TargetApp` + `RealScreen` tests + sync probe, `stagecraft pick`,
-  `stagecraft render --plain`), followed by Phase 2 (`Stagecraft.Render`), Phase 3 (`Stagecraft.Slides`), and Phase 4
-  (`Stagecraft.Studio`).
+- **Plan 1e is implemented** (merged to `main`): `samples/TargetApp` Avalonia fixture with `[Category=RealScreen]` tests,
+  `SelectorProposer` and `SidecarMarkerFileEditor` (`stagecraft pick`), and `PlainRenderer` (`stagecraft render --plain`).
+- **Phase 2 (`Stagecraft.Render`) is implemented** (merged to `main`): direction-aware vector cursor renderer (11 styles,
+  EMA velocity smoothing, `atan2` tilt, click/hold scale, trail), critically-damped `CameraSolver` (`zoom to`, `follow cursor`,
+  `auto-zoom`, `pan`, `shake`, `spotlight`), `EdlCompiler` (`cut`, `speed`, `freeze`, `skip`, `trim`, `loop`, 22 transitions),
+  `KeycastRenderer`, `CaptionCalloutRenderer`, `OverlayDirectiveRenderer`, `BackgroundFrameComposer`, `PostProcessEffects`,
+  `ThemePresetLoader`, `RenderCache`, and full `stagecraft render` pipeline (`mp4`, `webm`, `gif`, `frames`, `--preview`,
+  `--thumbnail`).
+- **Phase 3 (`Stagecraft.Slides`) is implemented** (merged to `main`): `SlideParser`, 12 layouts (`hero`, `title`, `feature`,
+  `split`, `steps`, `grid`, `code`, `quote`, `stats`, `timeline`, `end`, `blank`), `SlideAnimationEngine` (enter/emphasis/exit,
+  `by word`/`by char`/`by line` text stagger, `count from`), `SlideMorpher` (`id:` element matching + interpolation),
+  `SlideCompositor`, `SlideExporter`, and `stagecraft slides`.
+- **Phase 4 (`Stagecraft.Studio`) is implemented** (merged to `main`): Avalonia desktop studio with `StudioProject`,
+  `EditorViewModel` (live diagnostics, quick fixes, completions, hover docs, formatter, outline), `TimelineViewModel`
+  (single-source-of-truth write-back to `.stage` for render directives, drift detection), `PreviewViewModel` (live
+  SkiaSharp frame preview with preset switching), `PickerViewModel`, `RunControlsViewModel` (self-capture guard),
+  `RenderQueueViewModel`, and `MainWindow` tested via `Avalonia.Headless.XUnit`.
 
 ## Owner preferences learned (from the clockt project)
 
