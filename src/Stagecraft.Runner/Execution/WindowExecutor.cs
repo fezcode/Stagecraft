@@ -1,6 +1,7 @@
 using Stagecraft.Lang.Binding;
 using Stagecraft.Lang.Semantics;
 using Stagecraft.Lang.Syntax;
+using Stagecraft.Timeline;
 using Stagecraft.Timeline.Events;
 
 namespace Stagecraft.Runner.Execution;
@@ -30,18 +31,21 @@ public static class WindowExecutor
             {
                 var target = ResolveTargetName(v, ctx);
                 await ctx.WindowController.MaximizeAsync(target, ct).ConfigureAwait(false);
+                TrackCaptureWindow(target, ctx.WindowController.GetWindowState(target)?.Bounds, stepId, src, ctx);
                 break;
             }
             case "restore":
             {
                 var target = ResolveTargetName(v, ctx);
                 await ctx.WindowController.RestoreAsync(target, ct).ConfigureAwait(false);
+                TrackCaptureWindow(target, ctx.WindowController.GetWindowState(target)?.Bounds, stepId, src, ctx);
                 break;
             }
             case "minimize":
             {
                 var target = ResolveTargetName(v, ctx);
                 await ctx.WindowController.MinimizeAsync(target, ct).ConfigureAwait(false);
+                TrackCaptureWindow(target, ctx.WindowController.GetWindowState(target)?.Bounds, stepId, src, ctx);
                 break;
             }
             case "place":
@@ -51,19 +55,7 @@ public static class WindowExecutor
                 var at = v.GetOrDefault<WindowPointTarget>("at");
                 var sz = v.Has("size") ? v.Get<(int, int)>("size") : ((int, int)?)null;
                 var newBounds = await ctx.WindowController.PlaceAsync(target, mon, at, sz, ct).ConfigureAwait(false);
-
-                var capturedTarget = ctx.Script.Capture?.TargetName ?? ctx.Script.Targets.FirstOrDefault()?.Name;
-                if (target == capturedTarget)
-                {
-                    ctx.CaptureBounds = newBounds;
-                    ctx.Emit(new WindowMovedEvent
-                    {
-                        T = ctx.Clock.Now,
-                        Step = stepId,
-                        Src = src,
-                        Rect = newBounds.ToArray(),
-                    });
-                }
+                TrackCaptureWindow(target, newBounds, stepId, src, ctx);
                 break;
             }
             case "launch":
@@ -109,10 +101,28 @@ public static class WindowExecutor
         }
     }
 
+    /// <summary>
+    /// When the captured window moved or resized, pointer coordinates must follow it: update the capture bounds
+    /// and log <c>window.moved</c> (spec 02 §6.3).
+    /// </summary>
+    static void TrackCaptureWindow(string target, PixelRect? bounds, string stepId, string src, RunnerExecutionContext ctx)
+    {
+        if (bounds is not { Width: > 0, Height: > 0 } b || target != ctx.CaptureTargetName || b == ctx.CaptureBounds) return;
+        ctx.CaptureBounds = b;
+        ctx.Emit(new WindowMovedEvent
+        {
+            T = ctx.Clock.Now,
+            Step = stepId,
+            Src = src,
+            Rect = b.ToArray(),
+        });
+    }
+
+    /// <summary>A window reference: a target name, or <c>window</c> (bound as "") for the capture target.</summary>
     static string ResolveTargetName(BoundValues v, RunnerExecutionContext ctx)
     {
         if (v.GetOrDefault<StringLiteral>("window") is { } lit) return ctx.Interpolate(lit);
-        if (v.GetOrDefault<string>("window") is { } s) return s;
-        return ctx.Script.Targets.FirstOrDefault()?.Name ?? "default";
+        if (v.GetOrDefault<string>("window") is { Length: > 0 } s) return s;
+        return ctx.CaptureTargetName ?? "default";
     }
 }

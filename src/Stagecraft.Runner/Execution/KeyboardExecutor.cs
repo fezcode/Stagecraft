@@ -16,10 +16,29 @@ public static class KeyboardExecutor
         return ctx.InputQueue.RunKeyboardAsync(innerCt => ExecuteCoreAsync(stmt, stepId, ctx, innerCt), ct);
     }
 
+    /// <summary>
+    /// Keyboard input goes to whatever window is in front, so the target window must be foreground first
+    /// (spec 02 §5.3). <see cref="IWindowController.FocusAsync"/> does the AttachThreadInput dance and fails with
+    /// STG2203 when Windows refuses.
+    /// </summary>
+    static async Task EnsureForegroundAsync(BoundStatement stmt, RunnerExecutionContext ctx, CancellationToken ct)
+    {
+        var name = stmt.Values.GetOrDefault<StringLiteral>("in") is { } lit ? ctx.Interpolate(lit) : ctx.CaptureTargetName;
+        if (name is null || ctx.WindowController.GetWindowState(name) is null) return;
+        if (ctx.WindowController.IsForeground(name)) return;
+        ctx.LogLine($"focusing `{name}` before keyboard input");
+        await ctx.WindowController.FocusAsync(name, ct).ConfigureAwait(false);
+    }
+
+    static string? KeycastOverride(BoundValues v) =>
+        v.GetOrDefault<bool>("show") ? "show" : v.GetOrDefault<bool>("hide") ? "hide" : null;
+
     static async Task ExecuteCoreAsync(BoundStatement stmt, string stepId, RunnerExecutionContext ctx, CancellationToken ct)
     {
         var v = stmt.Values;
         var src = RunnerExecutionContext.FormatSrc(stmt);
+        var keycast = KeycastOverride(v);
+        await EnsureForegroundAsync(stmt, ctx, ct).ConfigureAwait(false);
 
         switch (stmt.Verb)
         {
@@ -33,9 +52,9 @@ public static class KeyboardExecutor
                 {
                     await ctx.Safety.WaitIfPausedAsync(ct).ConfigureAwait(false);
                     var chord = chords[i];
-                    PressChord(chord, stepId, src, ctx);
+                    PressChord(chord, stepId, src, ctx, keycast);
                     if (hold > 0) await ctx.Clock.DelayAsync(hold, ct).ConfigureAwait(false);
-                    ReleaseChord(chord, stepId, src, ctx);
+                    ReleaseChord(chord, stepId, src, ctx, keycast);
 
                     if (i + 1 < chords.Count && gap > 0)
                     {
@@ -51,7 +70,7 @@ public static class KeyboardExecutor
                 var text = ctx.Interpolate(textLit);
                 var secret = v.GetOrDefault<bool>("secret");
                 var rate = v.GetOrDefault<Rate>("rate")?.SecondsPerUnit ?? 0.04;
-                var jitter = v.Has("jitter") ? v.Get<double>("jitter") : 0.0;
+                var jitter = v.Has("jitter") ? v.Get<double>("jitter") : 0.015; // spec 01 §7.2 default
                 var stepSeed = (uint)(ctx.Seed * 397 ^ ctx.NextStepIndex());
 
                 for (var i = 0; i < text.Length; i++)
@@ -69,6 +88,7 @@ public static class KeyboardExecutor
                         Key = keyLabel,
                         Vk = 0,
                         Display = keyLabel,
+                        Keycast = keycast,
                     });
 
                     ctx.Input.UnicodeChar(ch, down: false);
@@ -80,6 +100,7 @@ public static class KeyboardExecutor
                         Key = keyLabel,
                         Vk = 0,
                         Display = keyLabel,
+                        Keycast = keycast,
                     });
 
                     var charDelay = rate;
@@ -100,6 +121,7 @@ public static class KeyboardExecutor
                     Src = src,
                     Text = loggedText,
                     Display = loggedText,
+                    Keycast = keycast,
                 });
                 break;
             }
@@ -108,7 +130,7 @@ public static class KeyboardExecutor
             {
                 var chord = v.Get<KeyChord>("chord");
                 var holdFor = ctx.ScaleDuration(v.Get<double>("for"));
-                PressChord(chord, stepId, src, ctx);
+                PressChord(chord, stepId, src, ctx, keycast);
                 try
                 {
                     if (holdFor > 0)
@@ -118,14 +140,14 @@ public static class KeyboardExecutor
                 }
                 finally
                 {
-                    ReleaseChord(chord, stepId, src, ctx);
+                    ReleaseChord(chord, stepId, src, ctx, keycast);
                 }
                 break;
             }
         }
     }
 
-    static void PressChord(KeyChord chord, string stepId, string src, RunnerExecutionContext ctx)
+    static void PressChord(KeyChord chord, string stepId, string src, RunnerExecutionContext ctx, string? keycast)
     {
         foreach (var mod in chord.Modifiers)
         {
@@ -140,6 +162,7 @@ public static class KeyboardExecutor
                 Vk = vk,
                 Chord = chord.Canonical,
                 Display = KeyNames.Display(mod),
+                Keycast = keycast,
             });
         }
 
@@ -154,10 +177,11 @@ public static class KeyboardExecutor
             Vk = mainVk,
             Chord = chord.Canonical,
             Display = chord.Display,
+            Keycast = keycast,
         });
     }
 
-    static void ReleaseChord(KeyChord chord, string stepId, string src, RunnerExecutionContext ctx)
+    static void ReleaseChord(KeyChord chord, string stepId, string src, RunnerExecutionContext ctx, string? keycast)
     {
         var mainVk = VirtualKeyMap.ToVk(chord.Key);
         ctx.Input.Key(chord.Key, mainVk, down: false);
@@ -170,6 +194,7 @@ public static class KeyboardExecutor
             Vk = mainVk,
             Chord = chord.Canonical,
             Display = chord.Display,
+            Keycast = keycast,
         });
 
         for (var i = chord.Modifiers.Count - 1; i >= 0; i--)
@@ -186,6 +211,7 @@ public static class KeyboardExecutor
                 Vk = vk,
                 Chord = chord.Canonical,
                 Display = KeyNames.Display(mod),
+                Keycast = keycast,
             });
         }
     }

@@ -105,6 +105,9 @@ public sealed class RunnerExecutionContext : IDisposable
         get { lock (sync) return [.. runLog]; }
     }
 
+    /// <summary>The target whose window is captured (the declared capture target, else the first target).</summary>
+    public string? CaptureTargetName => Script.Capture?.TargetName ?? Script.Targets.FirstOrDefault()?.Name;
+
     public int NextStepIndex() => Interlocked.Increment(ref stepCounter);
 
     public double ScaleDuration(double authoredSeconds) =>

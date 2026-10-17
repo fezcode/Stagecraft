@@ -204,6 +204,22 @@ public sealed class FakeWindowController : IWindowController
 
     public PixelRect DefaultBounds { get; set; } = new(0, 0, 1600, 960);
 
+    /// <summary>Bounds a window takes when maximized (null: unchanged).</summary>
+    public PixelRect? MaximizedBounds { get; set; }
+
+    /// <summary>Whether a target's window is in the foreground (default: always).</summary>
+    public Func<string, bool> ForegroundCheck { get; set; } = _ => true;
+
+    /// <summary>Simulates Windows refusing <c>SetForegroundWindow</c> (the foreground lock).</summary>
+    public bool RefuseFocus { get; set; }
+
+    /// <summary>Titles reported as visible top-level windows.</summary>
+    public List<string> TopLevelTitles { get; } = [];
+
+    public IReadOnlyList<string> GetTopLevelWindowTitles() => [.. TopLevelTitles];
+
+    public bool IsForeground(string targetName) => ForegroundCheck(targetName);
+
     public Task<WindowStateInfo> LaunchOrAttachAsync(TargetDecl target, Func<string, string?> interpolate, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -237,12 +253,22 @@ public sealed class FakeWindowController : IWindowController
     public Task FocusAsync(string targetName, CancellationToken ct = default)
     {
         Operations.Add($"focus:{targetName}");
+        if (RefuseFocus)
+        {
+            throw new Execution.RunnerException(
+                "STG2203",
+                $"Windows refused to focus \"{targetName}\" (foreground lock). Click the window once, then retry.");
+        }
         return Task.CompletedTask;
     }
 
     public Task MaximizeAsync(string targetName, CancellationToken ct = default)
     {
         Operations.Add($"maximize:{targetName}");
+        if (MaximizedBounds is { } max && windows.TryGetValue(targetName, out var existing))
+        {
+            windows[targetName] = existing with { Bounds = max };
+        }
         return Task.CompletedTask;
     }
 
