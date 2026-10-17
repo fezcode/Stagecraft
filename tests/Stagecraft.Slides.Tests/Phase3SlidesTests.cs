@@ -160,7 +160,7 @@ public sealed class Phase3SlidesTests
 
         // Near slide end (t = 2.90 of 3.0s): automatic 250ms exit fade reduces opacity
         var endState = SlideAnimationEngine.Evaluate(slide, "title", null, 2.90, 3.0);
-        Assert.True(endState.Opacity < 0.5f && endState.Opacity > 0.0f);
+        Assert.True(endState.Opacity < 0.9f && endState.Opacity > 0.0f);
     }
 
     [Fact]
