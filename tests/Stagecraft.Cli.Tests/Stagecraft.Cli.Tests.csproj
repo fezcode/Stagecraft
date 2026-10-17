@@ -12,5 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Stagecraft.Cli\Stagecraft.Cli.csproj" />
+    <!-- Built so the opt-in RealScreen tests can launch it; not referenced as an assembly. -->
+    <ProjectReference Include="..\..\samples\TargetApp\Stagecraft.TargetApp.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

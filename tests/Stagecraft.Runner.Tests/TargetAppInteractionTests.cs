@@ -147,7 +147,7 @@ public class TargetAppInteractionTests
     [AvaloniaFact]
     public void Slow_ready_mode_shows_the_content_only_after_the_delay()
     {
-        var window = ShowWindow(slowReady: true, readyDelay: TimeSpan.FromMilliseconds(80));
+        var window = ShowWindow(slowReady: true, readyDelay: TimeSpan.FromMilliseconds(1500));
         Assert.False(window.ReadyBanner.IsVisible);
         Assert.False(window.MainContent.IsVisible);
 
