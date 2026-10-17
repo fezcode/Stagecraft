@@ -43,6 +43,12 @@ public sealed class Phase4StudioTests
             var scripts = proj.DiscoverStageScripts();
             Assert.Single(scripts);
             Assert.EndsWith("merge-and-drag.stage", scripts[0], StringComparison.OrdinalIgnoreCase);
+
+            foreach (var tpl in new[] { "feature-demo", "bugfix-before-after", "readme-gif" })
+            {
+                var checkEditor = new EditorViewModel { Text = StudioProject.GetTemplateText(tpl) };
+                Assert.Empty(checkEditor.Diagnostics);
+            }
         }
         finally
         {
@@ -232,6 +238,9 @@ public sealed class Phase4StudioTests
         Dispatcher.UIThread.RunJobs();
 
         Assert.NotNull(window.ScriptEditorTextBox.Text);
+        Assert.Empty(vm.Editor.Diagnostics);
+        Assert.NotNull(window.PreviewImage.Source);
+        Assert.Contains("Problems: 0", window.StatusTextBlock.Text, StringComparison.Ordinal);
         Assert.Contains("Preset: screen-studio", window.StatusTextBlock.Text, StringComparison.Ordinal);
 
         // Edit script text in the UI TextBox -> Outline and Problems update live

@@ -99,6 +99,65 @@ public sealed class PreviewViewModel : ObservableObject
         InvalidateCache();
     }
 
+    public void SyncFromScript(EditorViewModel editor, TimelineViewModel timeline)
+    {
+        ArgumentNullException.ThrowIfNull(editor);
+        ArgumentNullException.ThrowIfNull(timeline);
+        if (manifest is not null) return; // Keep real take if attached
+
+        var synthEvents = new List<TakeEvent>
+        {
+            new PointerMoveEvent { T = 0.0, X = 180, Y = 140, Sx = 180, Sy = 140 },
+            new PointerMoveEvent { T = Math.Max(1.0, timeline.DurationSeconds * 0.5), X = 480, Y = 270, Sx = 480, Sy = 270 },
+            new PointerMoveEvent { T = Math.Max(2.0, timeline.DurationSeconds), X = 640, Y = 340, Sx = 640, Sy = 340 },
+        };
+
+        foreach (var block in timeline.Blocks)
+        {
+            if (string.Equals(block.Verb, "caption", StringComparison.OrdinalIgnoreCase))
+            {
+                var text = ExtractQuotedString(block.Label) ?? block.Label;
+                synthEvents.Add(new DirectiveEvent
+                {
+                    T = block.StartSeconds,
+                    Name = "caption",
+                    Duration = Math.Max(0.1, block.EndSeconds - block.StartSeconds),
+                    Args = new Dictionary<string, System.Text.Json.JsonElement>
+                    {
+                        ["text"] = System.Text.Json.JsonSerializer.SerializeToElement(text),
+                        ["position"] = System.Text.Json.JsonSerializer.SerializeToElement("bottom"),
+                    },
+                });
+            }
+            else if (block.Verb.StartsWith("zoom", StringComparison.OrdinalIgnoreCase))
+            {
+                synthEvents.Add(new DirectiveEvent
+                {
+                    T = block.StartSeconds,
+                    Name = "zoom to",
+                    Duration = Math.Max(0.1, block.EndSeconds - block.StartSeconds),
+                    Args = new Dictionary<string, System.Text.Json.JsonElement>
+                    {
+                        ["factor"] = System.Text.Json.JsonSerializer.SerializeToElement(1.5),
+                        ["x"] = System.Text.Json.JsonSerializer.SerializeToElement(480.0),
+                        ["y"] = System.Text.Json.JsonSerializer.SerializeToElement(270.0),
+                    },
+                });
+            }
+        }
+
+        events = synthEvents.OrderBy(e => e.T).ToList();
+        InvalidateCache();
+    }
+
+    static string? ExtractQuotedString(string input)
+    {
+        var first = input.IndexOf('"', StringComparison.Ordinal);
+        if (first < 0) return null;
+        var last = input.LastIndexOf('"');
+        return last > first ? input[(first + 1)..last] : null;
+    }
+
     public void InvalidateCache()
     {
         frameCache.Clear();

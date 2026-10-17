@@ -170,7 +170,7 @@ public sealed class StudioProject
         templateName.ToLowerInvariant() switch
         {
             "bugfix-before-after" => """
-                stagecraft 0.1
+                title "Bugfix — Before and After"
                 canvas 1920x1080 fps 60
                 theme "midnight"
 
@@ -180,19 +180,15 @@ public sealed class StudioProject
 
                 scene "Before and After" {
                   slide split 3.5s {
-                    left {
-                      label "Before"
-                    }
-                    right {
-                      label "After"
-                    }
-                    divider animate wipe
+                    kicker "Comparison"
+                    title "Before & After"
+                    subtitle "Side-by-side comparison of legacy and fixed behavior"
                   }
                   wait 500ms
                 }
                 """,
             "readme-gif" => """
-                stagecraft 0.1
+                title "Quick README Demo"
                 canvas 1280x720 fps 30
                 theme "midnight"
 
@@ -206,8 +202,9 @@ public sealed class StudioProject
                 }
                 """,
             _ => """
-                stagecraft 0.1
+                title "clockt — merge tabs, move panes"
                 canvas 1920x1080 fps 60
+                use preset "screen-studio"
                 theme "midnight"
 
                 target "clockt" {
@@ -220,7 +217,7 @@ public sealed class StudioProject
                     title "Merge tabs. Move panes."
                     subtitle "Two tabs become one — and nothing restarts."
                   }
-                  zoom to (400, 300) by 1.6x 500ms
+                  zoom to (400, 300) 1.6x 500ms
                   caption "Drop a tab onto the middle of another" 2s
                   wait 1s
                   zoom out 500ms

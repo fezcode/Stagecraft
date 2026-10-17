@@ -1,9 +1,13 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Stagecraft.Render;
 using Stagecraft.Studio.ViewModels;
 
 namespace Stagecraft.Studio.Views;
@@ -24,7 +28,10 @@ public sealed class MainWindow : Window
     public ComboBox PresetSelector { get; }
     public TextBox ScriptEditorTextBox { get; }
     public ListBox OutlineListBox { get; }
+    public TextBlock ProblemsHeaderText { get; }
     public ListBox ProblemsListBox { get; }
+    public Image PreviewImage { get; }
+    public TextBlock PreviewTimeText { get; }
     public ListBox TimelineListBox { get; }
     public Slider PlayheadSlider { get; }
     public TextBlock DriftBannerText { get; }
@@ -42,8 +49,8 @@ public sealed class MainWindow : Window
         DataContext = viewModel;
 
         Title = "Stagecraft Studio";
-        Width = 1280;
-        Height = 820;
+        Width = 1360;
+        Height = 860;
         Background = new SolidColorBrush(Color.Parse("#0F1117"));
 
         // 1. Top Toolbar
@@ -155,6 +162,8 @@ public sealed class MainWindow : Window
             Name = "ScriptEditorTextBox",
             AcceptsReturn = true,
             TextWrapping = TextWrapping.NoWrap,
+            FontFamily = new FontFamily("Cascadia Mono, Consolas, Monospace"),
+            FontSize = 13,
             Text = ViewModel.Editor.Text,
             Background = new SolidColorBrush(Color.Parse("#13161F")),
             Foreground = new SolidColorBrush(Color.Parse("#F1F5F9")),
@@ -171,26 +180,88 @@ public sealed class MainWindow : Window
             }
         };
 
+        ProblemsHeaderText = new TextBlock
+        {
+            Name = "ProblemsHeaderText",
+            FontWeight = FontWeight.SemiBold,
+            Margin = new Thickness(4, 6, 4, 4),
+            Foreground = new SolidColorBrush(Color.Parse("#4ADE80")),
+        };
+
         ProblemsListBox = new ListBox
         {
             Name = "ProblemsListBox",
-            Height = 110,
+            Height = 96,
             Background = new SolidColorBrush(Color.Parse("#161922")),
             Foreground = new SolidColorBrush(Color.Parse("#FCA5A5")),
         };
         AutomationProperties.SetAutomationId(ProblemsListBox, "ProblemsListBox");
+        ProblemsListBox.SelectionChanged += (_, _) =>
+        {
+            var idx = ProblemsListBox.SelectedIndex;
+            if (idx >= 0 && idx < ViewModel.Editor.Diagnostics.Count)
+            {
+                var diag = ViewModel.Editor.Diagnostics[idx];
+                if (ViewModel.Editor.ApplyQuickFix(diag, 0))
+                {
+                    ScriptEditorTextBox.Text = ViewModel.Editor.Text;
+                    RefreshUiFromViewModel();
+                }
+            }
+        };
 
         var centerGrid = new Grid
         {
-            RowDefinitions = new RowDefinitions("*,Auto"),
+            RowDefinitions = new RowDefinitions("*,Auto,Auto"),
             Margin = new Thickness(4, 8),
         };
         Grid.SetRow(ScriptEditorTextBox, 0);
-        Grid.SetRow(ProblemsListBox, 1);
+        Grid.SetRow(ProblemsHeaderText, 1);
+        Grid.SetRow(ProblemsListBox, 2);
         centerGrid.Children.Add(ScriptEditorTextBox);
+        centerGrid.Children.Add(ProblemsHeaderText);
         centerGrid.Children.Add(ProblemsListBox);
 
         // 4. Right Pane: Live Preview & Inspector
+        PreviewImage = new Image
+        {
+            Name = "PreviewImage",
+            Stretch = Stretch.Uniform,
+            Height = 200,
+        };
+        AutomationProperties.SetAutomationId(PreviewImage, "PreviewImage");
+
+        PreviewTimeText = new TextBlock
+        {
+            Name = "PreviewTimeText",
+            Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")),
+            FontSize = 12,
+        };
+
+        var safeAreasToggle = new CheckBox
+        {
+            Content = "Show Safe Areas (90% / 95%)",
+            Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")),
+            IsChecked = ViewModel.Preview.ShowSafeAreas,
+        };
+        safeAreasToggle.IsCheckedChanged += (_, _) =>
+        {
+            ViewModel.Preview.ShowSafeAreas = safeAreasToggle.IsChecked == true;
+            RefreshUiFromViewModel();
+        };
+
+        var cursorPathToggle = new CheckBox
+        {
+            Content = "Show Cursor Trajectory",
+            Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")),
+            IsChecked = ViewModel.Preview.ShowCursorPath,
+        };
+        cursorPathToggle.IsCheckedChanged += (_, _) =>
+        {
+            ViewModel.Preview.ShowCursorPath = cursorPathToggle.IsChecked == true;
+            RefreshUiFromViewModel();
+        };
+
         var previewBox = new Border
         {
             Background = new SolidColorBrush(Color.Parse("#161922")),
@@ -202,6 +273,17 @@ public sealed class MainWindow : Window
                 Children =
                 {
                     CreateSectionHeader("LIVE PREVIEW & INSPECTOR"),
+                    new Border
+                    {
+                        Background = new SolidColorBrush(Color.Parse("#0B0D13")),
+                        BorderBrush = new SolidColorBrush(Color.Parse("#2D3748")),
+                        BorderThickness = new Thickness(1),
+                        Padding = new Thickness(4),
+                        Child = PreviewImage,
+                    },
+                    PreviewTimeText,
+                    safeAreasToggle,
+                    cursorPathToggle,
                     new TextBlock
                     {
                         Text = $"Panic Hotkey: {ViewModel.RunControls.PanicKeyDisplay}",
@@ -235,7 +317,6 @@ public sealed class MainWindow : Window
             if (e.Property == Avalonia.Controls.Primitives.RangeBase.ValueProperty)
             {
                 ViewModel.Timeline.PlayheadSeconds = PlayheadSlider.Value;
-                _ = ViewModel.Preview.RenderFrameAt(PlayheadSlider.Value);
                 RefreshUiFromViewModel();
             }
         };
@@ -263,7 +344,7 @@ public sealed class MainWindow : Window
         // Main Workspace Grid
         var mainWorkspace = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("240,*,300"),
+            ColumnDefinitions = new ColumnDefinitions("260,*,360"),
         };
         Grid.SetColumn(leftPane, 0);
         Grid.SetColumn(centerGrid, 1);
@@ -293,6 +374,12 @@ public sealed class MainWindow : Window
             .SelectMany(o => new[] { $"Scene: {o.Title} (L{o.Line})" }.Concat(o.Children.Select(c => $"  {c.Title} (L{c.Line})")))
             .ToList();
 
+        var diagCount = ViewModel.Editor.Diagnostics.Count;
+        ProblemsHeaderText.Text = diagCount == 0
+            ? "PROBLEMS (0) — Script checks clean"
+            : string.Create(CultureInfo.InvariantCulture, $"PROBLEMS ({diagCount}) — Click a diagnostic to apply Quick Fix");
+        ProblemsHeaderText.Foreground = new SolidColorBrush(Color.Parse(diagCount == 0 ? "#4ADE80" : "#FCA5A5"));
+
         ProblemsListBox.ItemsSource = ViewModel.Editor.Diagnostics
             .Select(d => $"{d.Code} ({d.Span.Start.Line}:{d.Span.Start.Column}): {d.Message}")
             .ToList();
@@ -305,9 +392,28 @@ public sealed class MainWindow : Window
         DriftBannerText.Text = ViewModel.Timeline.LiveActionDriftBanner;
         DriftBannerText.IsVisible = ViewModel.Timeline.HasLiveActionDrift;
 
+        ViewModel.Preview.SyncFromScript(ViewModel.Editor, ViewModel.Timeline);
+        var frame = ViewModel.Preview.RenderFrameAt(ViewModel.Timeline.PlayheadSeconds);
+        PreviewImage.Source = ToWriteableBitmap(frame);
+        PreviewTimeText.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"Playhead: {ViewModel.Timeline.PlayheadSeconds:0.00}s / {ViewModel.Timeline.DurationSeconds:0.00}s ({frame.Width}×{frame.Height})");
+
         StatusTextBlock.Text = string.Create(
             CultureInfo.InvariantCulture,
-            $"Mode: {ViewModel.RunControls.CurrentRunMode} | Preset: {ViewModel.Preview.PresetName} | Problems: {ViewModel.Editor.Diagnostics.Count} | Jobs: {ViewModel.RenderQueue.Jobs.Count}");
+            $"Mode: {ViewModel.RunControls.CurrentRunMode} | Preset: {ViewModel.Preview.PresetName} | Problems: {diagCount} | Jobs: {ViewModel.RenderQueue.Jobs.Count}");
+    }
+
+    static WriteableBitmap ToWriteableBitmap(RawCanvasFrame frame)
+    {
+        var wb = new WriteableBitmap(
+            new PixelSize(frame.Width, frame.Height),
+            new Vector(96, 96),
+            PixelFormat.Bgra8888,
+            AlphaFormat.Premul);
+        using var fb = wb.Lock();
+        Marshal.Copy(frame.BgraPixels, 0, fb.Address, Math.Min(frame.BgraPixels.Length, fb.RowBytes * frame.Height));
+        return wb;
     }
 
     static Button CreateToolbarButton(string label, string id, string hexBg)
