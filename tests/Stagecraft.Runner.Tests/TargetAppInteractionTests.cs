@@ -99,6 +99,7 @@ public class TargetAppInteractionTests
         Dispatcher.UIThread.RunJobs();
 
         Assert.Equal("Dropped on Zone B", window.DropStatus.Text);
+        Assert.Equal("Dropped on Zone B", AutomationProperties.GetName(window.DropStatus)); // readable through UIA
         Assert.Equal("Zone B", window.LastDropTarget);
         Assert.Equal(1, window.DropCount);
         window.Close();
@@ -134,6 +135,7 @@ public class TargetAppInteractionTests
         window.MouseDown(CenterOf(window.SyncPatch, window), MouseButton.Left);
         window.MouseUp(CenterOf(window.SyncPatch, window), MouseButton.Left);
         Assert.Equal("2", window.SyncFlipCount.Text);
+        Assert.Equal("2", AutomationProperties.GetName(window.SyncFlipCount));
         Assert.Equal(initial, window.SyncPatchBrushColor);
 
         window.MouseDown(CenterOf(window.CommandInput, window), MouseButton.Right);
@@ -177,10 +179,10 @@ public class TargetAppInteractionTests
             (window.DraggableChip, "DraggableChip", "Drag Tab"),
             (window.DropZoneA, "DropZoneA", "Zone A"),
             (window.DropZoneB, "DropZoneB", "Zone B"),
-            (window.DropStatus, "DropStatus", "DropStatus"),
+            (window.DropStatus, "DropStatus", "No drop yet"),
             (window.SyncPatch, "SyncPatch", "SyncPatch"),
-            (window.SyncFlipCount, "SyncFlipCount", "SyncFlipCount"),
-            (window.StatusText, "StatusText", "StatusText"),
+            (window.SyncFlipCount, "SyncFlipCount", "0"),
+            (window.StatusText, "StatusText", "Idle"),
             (window.ReadyBanner, "ReadyBanner", "Ready"),
             (window.WorkerPane, "pane:worker", "worker"),
             (window.WebPane, "pane:web", "web"),

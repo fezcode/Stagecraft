@@ -23,6 +23,21 @@ static class Fixtures
         return control;
     }
 
+    /// <summary>
+    /// A status text whose automation Name always equals its text, so UIA (and a script's
+    /// <c>wait until ui[id="DropStatus"] text = "Dropped on Zone B"</c>) can read what it shows.
+    /// </summary>
+    public static TextBlock Status(string id, string initialText)
+    {
+        var text = new TextBlock { Text = initialText, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+        Named(text, id, initialText);
+        text.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty) AutomationProperties.SetName(text, text.Text ?? "");
+        };
+        return text;
+    }
+
     public static TextBlock Label(string text, IBrush? foreground = null) => new()
     {
         Text = text,

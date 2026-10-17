@@ -53,7 +53,7 @@ public sealed partial class MainWindow : Window
         Background = new SolidColorBrush(Color.FromRgb(18, 18, 22));
 
         ReadyBanner = Fixtures.Named(new TextBlock { Text = slowReady ? "Loading..." : "Ready", Foreground = Brushes.LightGreen, IsVisible = !slowReady }, "ReadyBanner", "Ready");
-        StatusText = Fixtures.Named(new TextBlock { Text = "Idle", Foreground = Brushes.White }, "StatusText", "StatusText");
+        StatusText = Fixtures.Status("StatusText", "Idle");
 
         ActionButton = Fixtures.Named(new Button { Content = "Run Action" }, "RunActionButton", "Run Action");
         ActionButton.Click += (_, _) => StatusText.Text = "Action executed";
@@ -104,10 +104,10 @@ public sealed partial class MainWindow : Window
             "Drag Tab");
         DropZoneA = Fixtures.DropZone("Zone A", "DropZoneA");
         DropZoneB = Fixtures.DropZone("Zone B", "DropZoneB");
-        DropStatus = Fixtures.Named(new TextBlock { Text = "No drop yet", Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center }, "DropStatus", "DropStatus");
+        DropStatus = Fixtures.Status("DropStatus", "No drop yet");
 
         SyncPatch = Fixtures.Named(new Border { Width = 64, Height = 64, Background = new SolidColorBrush(Fixtures.PatchDark) }, "SyncPatch", "SyncPatch");
-        SyncFlipCount = Fixtures.Named(new TextBlock { Text = "0", Foreground = Brushes.White }, "SyncFlipCount", "SyncFlipCount");
+        SyncFlipCount = Fixtures.Status("SyncFlipCount", "0");
 
         (WorkerPane, WorkerPaneHeader) = Fixtures.Pane("worker");
         (WebPane, _) = Fixtures.Pane("web");
