@@ -8,13 +8,36 @@ public interface IVideoFrameSource : IDisposable
     double Fps { get; }
     int FrameCount { get; }
 
+    /// <summary>A frame the caller may keep (streaming sources return a copy).</summary>
     RawCanvasFrame GetFrameAtIndex(int frameIndex);
 
     RawCanvasFrame GetFrameAtTime(double seconds)
     {
         if (FrameCount <= 0) return RawCanvasFrame.CreateSolid(Math.Max(1, Width), Math.Max(1, Height), 0, 0, 0);
-        var idx = Math.Clamp((int)Math.Floor(seconds * Fps + 1e-6), 0, FrameCount - 1);
-        return GetFrameAtIndex(idx);
+        return GetFrameAtIndex(IndexAtTime(seconds));
+    }
+
+    /// <summary>
+    /// Borrows a frame without copying it. The pixels stay valid until the lease is disposed; streaming sources
+    /// never recycle a leased buffer. Thread-safe on every built-in source.
+    /// </summary>
+    FrameLease Lease(int frameIndex) => new(GetFrameAtIndex(frameIndex), null);
+
+    /// <summary>The frame shown at <paramref name="seconds"/> (the last frame whose timestamp is not after it).</summary>
+    int IndexAtTime(double seconds) =>
+        FrameCount <= 0 ? 0 : Math.Clamp((int)Math.Floor(seconds * Fps + 1e-6), 0, FrameCount - 1);
+}
+
+/// <summary>A borrowed source frame; dispose to return it.</summary>
+public sealed class FrameLease(RawCanvasFrame frame, Action? release) : IDisposable
+{
+    Action? release = release;
+
+    public RawCanvasFrame Frame { get; } = frame;
+
+    public void Dispose()
+    {
+        Interlocked.Exchange(ref release, null)?.Invoke();
     }
 }
 

@@ -21,7 +21,6 @@ public sealed record EdlSegment(
     string? TransitionInName = null,
     double TransitionInDuration = 0.0);
 
-public sealed record ChapterMark(string Title, double OutputTimeSeconds);
 
 public sealed record EdlSample(
     EdlSegment Segment,
