@@ -75,7 +75,7 @@ both headless tests and opt-in `Category=RealScreen` integration tests (spec 02 
   `tests/Stagecraft.Runner.Tests/TargetAppHeadlessTests.cs`,
   `tests/Stagecraft.Runner.Tests/RealScreenIntegrationTests.cs`
 
-- [ ] **Step 1: Create `samples/TargetApp` with tabs, buttons, drag/drop zones, text input, and sync patch**
-- [ ] **Step 2: Write headless tests in `TargetAppHeadlessTests.cs` and opt-in `RealScreenIntegrationTests.cs`**
-- [ ] **Step 3: Run `dotnet test --filter "Category!=RealScreen"` and `./build.ps1` to verify**
-- [ ] **Step 4: Commit** — `Add Avalonia TargetApp sample with headless and opt-in RealScreen tests`
+- [x] **Step 1: Create `samples/TargetApp` with tabs, buttons, drag/drop zones, text input, and sync patch**
+- [x] **Step 2: Write headless tests in `TargetAppHeadlessTests.cs` and opt-in `RealScreenIntegrationTests.cs`**
+- [x] **Step 3: Run `dotnet test --filter "Category!=RealScreen"` and `./build.ps1` to verify**
+- [x] **Step 4: Commit** — `Add Avalonia TargetApp sample with headless and opt-in RealScreen tests`

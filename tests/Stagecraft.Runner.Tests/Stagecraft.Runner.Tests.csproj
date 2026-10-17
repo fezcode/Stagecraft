@@ -5,11 +5,13 @@
     <RootNamespace>Stagecraft.Runner.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Avalonia.Headless.XUnit" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\samples\TargetApp\Stagecraft.TargetApp.csproj" />
     <ProjectReference Include="..\..\src\Stagecraft.Lang\Stagecraft.Lang.csproj" />
     <ProjectReference Include="..\..\src\Stagecraft.Timeline\Stagecraft.Timeline.csproj" />
     <ProjectReference Include="..\..\src\Stagecraft.Runner\Stagecraft.Runner.csproj" />
