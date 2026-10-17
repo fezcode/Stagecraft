@@ -5,7 +5,6 @@ using Stagecraft.Lang.Formatting;
 using Stagecraft.Lang.Planning;
 using Stagecraft.Lang.Registry;
 using Stagecraft.Lang.Syntax;
-using Stagecraft.Runner.Fakes;
 using Stagecraft.Timeline.Events;
 
 namespace Stagecraft.Runner.Execution;
@@ -44,7 +43,7 @@ public sealed class Scheduler(RunnerExecutionContext context)
         // Async children share a token that is cancelled when the sequence fails, so they never outlive it.
         using var asyncCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var asyncTasks = new List<Task>();
-        var fakeClock = context.Clock as FakeClock;
+        var clock = context.Clock;
 
         try
         {
@@ -55,7 +54,7 @@ public sealed class Scheduler(RunnerExecutionContext context)
                 if (node.Async && node.Kind == PlanNodeKind.Action)
                 {
                     await ApplyPinIfNeededAsync(node.Statement, node.Id, ct).ConfigureAwait(false);
-                    fakeClock?.RegisterConcurrentWorkers(1);
+                    clock.RegisterConcurrentWorkers(1);
                     var token = asyncCts.Token;
                     var task = Task.Run(async () =>
                     {
@@ -71,7 +70,7 @@ public sealed class Scheduler(RunnerExecutionContext context)
                         }
                         finally
                         {
-                            fakeClock?.CompleteConcurrentWorker();
+                            clock.CompleteConcurrentWorker();
                         }
                     }, CancellationToken.None);
                     asyncTasks.Add(task);
@@ -197,8 +196,8 @@ public sealed class Scheduler(RunnerExecutionContext context)
             return;
         }
 
-        var fakeClock = context.Clock as FakeClock;
-        using var scope = fakeClock?.EnterConcurrentScope(node.Children.Count);
+        var clock = context.Clock;
+        using var scope = clock.EnterConcurrentScope(node.Children.Count);
         using var siblings = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = siblings.Token;
 
@@ -215,7 +214,7 @@ public sealed class Scheduler(RunnerExecutionContext context)
             }
             finally
             {
-                fakeClock?.CompleteConcurrentWorker();
+                clock.CompleteConcurrentWorker();
             }
         }, CancellationToken.None)).ToList();
 

@@ -27,6 +27,12 @@ public interface ICaptureSource : IAsyncDisposable
     /// </summary>
     Task<string?> CapturePreflightAsync(CancellationToken ct = default) => Task.FromResult<string?>(null);
 
+    /// <summary>
+    /// QPC timestamp of the last captured frame whose pixels differed from the previous one, or null before the
+    /// first frame. <c>idle &lt;d&gt;</c> and the Studio use it to know when the app stopped repainting.
+    /// </summary>
+    long? LastContentChangeQpc => null;
+
     Task<CapturedFrame> StartAndWaitFirstFrameAsync(CancellationToken ct = default);
 
     Task StopAsync(CancellationToken ct = default);

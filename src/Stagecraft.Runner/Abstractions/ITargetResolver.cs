@@ -21,7 +21,14 @@ public sealed record ResolveContext(
     IReadOnlyDictionary<string, MarkerDecl> Markers,
     Func<string, string?> Interpolate,
     nint WindowHwnd = 0,
-    TargetDecl? TargetDeclaration = null);
+    TargetDecl? TargetDeclaration = null)
+{
+    /// <summary>
+    /// Seconds since the capture last saw the window's content change (frame diff), or null when no capture runs
+    /// (rehearse, dry-run, the ready-wait before t0). Used by <c>idle &lt;d&gt;</c> (spec 01 §7.5).
+    /// </summary>
+    public Func<double?>? SecondsSinceContentChange { get; init; }
+}
 
 /// <summary>Resolves <see cref="TargetExpr"/> and <see cref="RectExpr"/> to screen coordinates (spec 02 §5.2).</summary>
 public interface ITargetResolver

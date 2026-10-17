@@ -35,6 +35,12 @@ public interface IWindowController
     Task CloseAsync(string targetName, bool force, CancellationToken ct = default);
 
     WindowStateInfo? GetWindowState(string targetName);
+
+    /// <summary>Titles of the visible top-level windows right now (for <c>window "title" open|closed</c>).</summary>
+    IReadOnlyList<string> GetTopLevelWindowTitles() => [];
+
+    /// <summary>True when the target's window is the foreground window (checked before keyboard input, spec 02 §5.3).</summary>
+    bool IsForeground(string targetName) => true;
 }
 
 /// <summary>Evaluates <see cref="Condition"/> expressions for <c>wait until</c> and <c>ready when</c> (spec 01 §7.5).</summary>

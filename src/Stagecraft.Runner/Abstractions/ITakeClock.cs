@@ -20,6 +20,36 @@ public interface ITakeClock
     Task DelayAsync(double seconds, CancellationToken ct = default);
 
     Task WaitUntilAsync(double targetTimeSeconds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Announces that the caller suspends while <paramref name="workers"/> concurrent tasks run (a <c>together</c>
+    /// block). Real clocks ignore it; a deterministic test clock uses it to advance time only when every worker waits.
+    /// </summary>
+    IDisposable EnterConcurrentScope(int workers) => NoConcurrencyScope.Instance;
+
+    /// <summary>Announces additional concurrent workers (an <c>async</c> statement, a tracker loop).</summary>
+    void RegisterConcurrentWorkers(int additionalWorkers)
+    {
+    }
+
+    /// <summary>Announces that one concurrent worker finished.</summary>
+    void CompleteConcurrentWorker()
+    {
+    }
+}
+
+/// <summary>The no-op concurrency scope of clocks that run in real time.</summary>
+public sealed class NoConcurrencyScope : IDisposable
+{
+    public static readonly NoConcurrencyScope Instance = new();
+
+    NoConcurrencyScope()
+    {
+    }
+
+    public void Dispose()
+    {
+    }
 }
 
 /// <summary>High-resolution QPC clock (<see cref="Stopwatch.GetTimestamp"/>) with <see cref="HighResTimer"/> delays.</summary>
