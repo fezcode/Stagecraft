@@ -31,6 +31,11 @@ public interface IRenderVideoSink : IAsyncDisposable
     Task WriteFrameAsync(RawCanvasFrame frame, CancellationToken ct = default);
 
     Task CompleteAsync(CancellationToken ct = default);
+
+    /// <summary>Stops at once without finishing the file (cancellation); the caller deletes the partial output.</summary>
+    void Abort()
+    {
+    }
 }
 
 /// <summary>In-memory <see cref="IRenderVideoSink"/> that captures every rendered frame for unit and golden-frame tests.</summary>

@@ -20,7 +20,8 @@ public static class PlainTakeRenderer
         IVideoFrameSource source,
         IRenderVideoSink sink,
         string outputPath,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IProgress<Compositor.RenderProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(events);
@@ -33,6 +34,7 @@ public static class PlainTakeRenderer
         var totalFrames = source.FrameCount > 0 ? source.FrameCount : Math.Max(1, (int)Math.Round(manifest.Duration * fps));
 
         await sink.StartAsync(source.Width, source.Height, fps, outputPath, ct).ConfigureAwait(false);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var output = new RawCanvasFrame(source.Width, source.Height, new byte[source.Width * source.Height * 4]);
         var handle = GCHandle.Alloc(output.BgraPixels, GCHandleType.Pinned);
         try
@@ -50,6 +52,7 @@ public static class PlainTakeRenderer
                 }
                 surface.Flush();
                 await sink.WriteFrameAsync(output, ct).ConfigureAwait(false);
+                progress?.Report(new Compositor.RenderProgress(i + 1, totalFrames, (i + 1) / Math.Max(1e-6, clock.Elapsed.TotalSeconds)));
             }
         }
         finally

@@ -180,6 +180,20 @@ public sealed class FfmpegRenderVideoSink(string ffmpegExePath, string format = 
         }
     }
 
+    public void Abort()
+    {
+        process?.Kill();
+        process?.WaitForExit(5000);
+        process?.Dispose();
+        process = null;
+        stdin = null;
+        if (chaptersFile is not null)
+        {
+            TryDelete(chaptersFile);
+            chaptersFile = null;
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (process is null) return;

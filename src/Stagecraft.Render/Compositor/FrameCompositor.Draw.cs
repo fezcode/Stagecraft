@@ -39,7 +39,11 @@ public sealed partial class FrameCompositor
         {
             var a = worker.TransitionA;
             var b = worker.TransitionB;
-            DrawSegment(a, from, sample.FromSourceTimeSeconds, u, worker);
+            // Across a scene boundary in continuous footage both halves show nearly the same picture: draw the cursor and the
+            // screen overlays only once (from the incoming half) so nothing is doubled.
+            var continuous = from.Kind == EdlSegmentKind.LiveFootage && sample.Segment.Kind == EdlSegmentKind.LiveFootage &&
+                             Math.Abs(from.SourceEnd - sample.Segment.SourceStart) < 1e-3;
+            DrawSegment(a, from, sample.FromSourceTimeSeconds, u, worker, overlays: !continuous);
             DrawSegment(b, sample.Segment, sample.SourceTimeSeconds, u, worker);
             using var ia = a.Snapshot();
             using var ib = b.Snapshot();
@@ -51,7 +55,7 @@ public sealed partial class FrameCompositor
         DrawSegment(target, sample.Segment, sample.SourceTimeSeconds, u, worker);
     }
 
-    void DrawSegment(SKSurface target, EdlSegment segment, double sourceT, double u, RenderWorker worker)
+    void DrawSegment(SKSurface target, EdlSegment segment, double sourceT, double u, RenderWorker worker, bool overlays = true)
     {
         var canvas = target.Canvas;
         canvas.Clear(SKColors.Black);
@@ -64,10 +68,10 @@ public sealed partial class FrameCompositor
             else FallbackSlide(canvas, slide, local);
             return;
         }
-        DrawLive(target, sourceT, u, worker);
+        DrawLive(target, sourceT, u, worker, overlays);
     }
 
-    void DrawLive(SKSurface target, double t, double u, RenderWorker worker)
+    void DrawLive(SKSurface target, double t, double u, RenderWorker worker, bool overlays = true)
     {
         var canvas = target.Canvas;
         var scene = index.SceneAt(t);
@@ -157,7 +161,7 @@ public sealed partial class FrameCompositor
             canvas.DrawRoundRect(r, layout.Radius, layout.Radius, border);
         }
 
-        var cursorPoint = DrawCursorLayer(canvas, t, ToCanvas, layout.Rect, cam.Scale, unit);
+        var cursorPoint = overlays ? DrawCursorLayer(canvas, t, ToCanvas, layout.Rect, cam.Scale, unit) : null;
 
         foreach (var burst in GlobalEffects.Active(directives.Confetti, t))
         {
@@ -184,10 +188,13 @@ public sealed partial class FrameCompositor
             if (!slide.Over || t < slide.T || t > slide.T + slide.Duration || slideRenderer is null) continue;
             slideRenderer(canvas, CanvasWidth, CanvasHeight, slide.Event, t - slide.T, slide.Duration, Theme, source, events);
         }
-        KeycastRenderer.Draw(screen, keycast, t);
-        CaptionRenderer.Draw(screen, directives.Captions, t);
-        CalloutRenderer.Draw(screen, directives.Callouts, t);
-        CalloutRenderer.DrawTitleCards(screen, directives.TitleCards, t);
+        if (overlays)
+        {
+            KeycastRenderer.Draw(screen, keycast, t);
+            CaptionRenderer.Draw(screen, directives.Captions, t);
+            CalloutRenderer.Draw(screen, directives.Callouts, t);
+            CalloutRenderer.DrawTitleCards(screen, directives.TitleCards, t);
+        }
 
         using (var grade = GlobalEffects.Grade(fx.ColorGrade))
         {

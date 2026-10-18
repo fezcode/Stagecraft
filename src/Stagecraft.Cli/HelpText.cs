@@ -143,18 +143,28 @@ static class HelpText
 
             Options:
               --plain                        Minimal burn-in cursor render for take verification
-              --preset <name>                Render preset (screen-studio, minimal, presentation, docs-gif, cinematic)
-              --out <file>                   Output file path (default: <take>/render.mp4 or plain.mp4)
-              --format <mp4|webm|gif|png-seq|apng>  Output format
-              --size <WxH>                   Output canvas size override (e.g. 1920x1080)
-              --fps <n>                      Output frame rate override
-              --from <time>                  Start time in seconds
-              --to <time>                    End time in seconds
+              --preset <name|file.json>      Render preset (screen-studio, minimal, presentation, docs-gif, cinematic,
+                                             or one in the project's presets/ folder; default: the script's `use preset`)
+              --theme <name|file.json>       Theme (midnight, daylight, mono, sakura, phosphor; default: the script's)
+              --out <file>                   Output file path (default: <take>/render.<ext> or plain.mp4)
+              --format <mp4|webm|gif|apng|png-seq>  Output format (default: from --out's extension, else mp4)
+              --codec <auto|x264|nvenc|vp9|av1>  Encoder (MP4: NVENC when it works, else x264; WebM: VP9 or AV1)
+              --size <WxH>                   Output canvas size (default: the script's canvas, else the take's
+                                             size grown so the window stays 1:1 inside the frame padding)
+              --fps <n>                      Output frame rate (GIF: at most 15)
+              --from <time>                  Start at this take time (e.g. 2.5s)
+              --to <time>                    End at this take time
               --scene <name>                 Render only a single named scene
               --draft                        Half-resolution fast preview encode
-              --report                       Write render-report.json alongside the output
+              --report [file.json]           Write the render report (default: <take>/render-report.json)
+              --progress json                Machine-readable progress: stdout carries only JSON lines
+                                             (start, progress, done or error); text goes to stderr; closing
+                                             stdin cancels the render
               --ffmpeg <path>                Explicit path to ffmpeg.exe (>= 6.0)
               -h, --help                     Show this help
+
+            Writes <name>.poster.png and <name>.chapters.txt (YouTube format) next to the output. Exit codes:
+            0 done, 1 bad settings, 3 cancelled, 4 missing or undecodable input / FFmpeg failure.
 
             """,
         "slides" => """

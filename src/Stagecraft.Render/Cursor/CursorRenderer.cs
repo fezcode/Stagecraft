@@ -111,12 +111,17 @@ public static class CursorRenderer
             canvas.DrawCircle(at, (right ? 26 : 18) * u * (0.55f + 0.45f * p), paint);
 
             paint.Style = SKPaintStyle.Stroke;
+            // Accent ring between a white halo and a dark rim, so it reads on any background (even an accent button).
+            var radius = (8 + 40 * p) * u;
+            paint.StrokeWidth = (7.5f - 3.5f * p) * u;
+            paint.Color = SKColors.White.WithAlpha((byte)(190 * fade));
+            canvas.DrawCircle(at, radius, paint);
             paint.StrokeWidth = (4.5f - 2.5f * p) * u;
-            paint.Color = accent.WithAlpha((byte)(235 * fade));
-            canvas.DrawCircle(at, (8 + 34 * p) * u, paint);
+            paint.Color = accent.WithAlpha((byte)(245 * fade));
+            canvas.DrawCircle(at, radius, paint);
             paint.StrokeWidth = 1.2f * u;
-            paint.Color = SKColors.White.WithAlpha((byte)(130 * fade));
-            canvas.DrawCircle(at, (8 + 34 * p) * u + 2.6f * u, paint);
+            paint.Color = new SKColor(0, 0, 0, (byte)(90 * fade));
+            canvas.DrawCircle(at, radius + (3.8f - 1.8f * p) * u, paint);
 
             if (r.IsDoubleClick)
             {

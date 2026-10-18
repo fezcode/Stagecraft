@@ -11,6 +11,9 @@ public sealed record RenderProgress(int Frame, int Frames, double FramesPerSecon
 
 public sealed partial class FrameCompositor
 {
+    /// <summary>Frames a full render writes.</summary>
+    public int TotalFrames => Math.Max(1, (int)Math.Ceiling(Edl.TotalOutputDuration * Fps - 1e-6));
+
     /// <summary>Workers used for full renders (cores − 1, max 8, at most what ~1 GB of frame buffers allows).</summary>
     public int WorkerCount
     {
@@ -38,7 +41,7 @@ public sealed partial class FrameCompositor
     {
         ArgumentNullException.ThrowIfNull(sink);
         var clock = Stopwatch.StartNew();
-        var totalFrames = Math.Max(1, (int)Math.Ceiling(Edl.TotalOutputDuration * Fps - 1e-6));
+        var totalFrames = TotalFrames;
         sink.Configure(new RenderOutputOptions { Chapters = Edl.Chapters, DurationSeconds = Edl.TotalOutputDuration, Codec = settings.Codec });
         await sink.StartAsync(CanvasWidth, CanvasHeight, Fps, outputPath, ct).ConfigureAwait(false);
 

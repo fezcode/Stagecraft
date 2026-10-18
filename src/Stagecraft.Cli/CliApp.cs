@@ -34,7 +34,11 @@ public static class CliApp
         IReadOnlyList<string> Flags,
         IReadOnlyList<string> ValueOptions,
         Func<CommandArgs, TextWriter, TextWriter, IScriptFiles, IRunnerCliServices?, int> Run,
-        bool RequireScriptFile = true);
+        bool RequireScriptFile = true)
+    {
+        /// <summary>Options that may stand alone or take a value; the value is taken only when it ends with one of the extensions.</summary>
+        public IReadOnlyDictionary<string, string[]> OptionalValues { get; init; } = new Dictionary<string, string[]>();
+    }
 
     static readonly Command[] Commands =
     [
@@ -46,7 +50,12 @@ public static class CliApp
         new("run", ["--yes", "--preflight", "--frame-index"], ["--out", "--from", "--seed", "--fps", "--encoder", "--ffmpeg", "--label"], (a, o, e, f, s) => RunWithServices(s, svc => RunCommand.Run(a, o, e, f, svc))),
         new("pick", [], ["--target", "--script"], (a, o, e, f, s) => RunWithServices(s, svc => PickCommand.Run(a, o, e, f, svc)), RequireScriptFile: false),
         new("takes", ["--json"], [], (a, o, e, _, _) => TakesCommand.Run(a, o, e), RequireScriptFile: false),
-        new("render", ["--plain", "--draft", "--report"], ["--preset", "--out", "--format", "--size", "--fps", "--from", "--to", "--scene", "--ffmpeg"], (a, o, e, _, s) => RunWithServices(s, svc => RenderCommand.Run(a, o, e, svc)), RequireScriptFile: false),
+        new("render", ["--plain", "--draft", "--report"],
+            ["--preset", "--theme", "--out", "--format", "--codec", "--size", "--fps", "--from", "--to", "--scene", "--ffmpeg", "--progress"],
+            (a, o, e, _, s) => RunWithServices(s, svc => RenderCommand.Run(a, o, e, svc)), RequireScriptFile: false)
+        {
+            OptionalValues = new Dictionary<string, string[]> { ["--report"] = [".json"] },
+        },
         new("slides", ["--png", "--pdf"], ["--out", "--theme", "--size"], (a, o, e, f, _) => SlidesCommand.Run(a, o, e, f)),
     ];
 
@@ -97,7 +106,13 @@ public static class CliApp
             var arg = args[i];
             if (arg.StartsWith('-'))
             {
-                if (command.Flags.Contains(arg))
+                if (command.OptionalValues.TryGetValue(arg, out var extensions) && i + 1 < args.Length && !args[i + 1].StartsWith('-') &&
+                    extensions.Any(x => args[i + 1].EndsWith(x, StringComparison.OrdinalIgnoreCase)))
+                {
+                    flags.Add(arg);
+                    options[arg] = args[++i];
+                }
+                else if (command.Flags.Contains(arg))
                 {
                     flags.Add(arg);
                 }
