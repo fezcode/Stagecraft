@@ -83,13 +83,35 @@ internal sealed class TakesPage(MainWindow window) : IStudioPage
         window.Navigate(StudioPage.Renders);
     }
 
+    /// <summary>Why the take cannot be deleted right now, or null.</summary>
+    string? Busy(TakeItem take)
+    {
+        if (take.Status == TakeStatus.Recording || window.Runs.IsRunning) return "A run is in progress.";
+        if (window.Renders.Jobs.Any(j => j.State is RenderJobState.Queued or RenderJobState.Running
+                && string.Equals(j.Take.Directory, take.Directory, StringComparison.OrdinalIgnoreCase)))
+        {
+            return "A render of this take is queued or running.";
+        }
+        return null;
+    }
+
     async Task DeleteAsync(TakeItem take)
     {
+        if (Busy(take) is { } before)
+        {
+            window.Notice($"{take.Name} was not deleted. {before}", problem: true);
+            return;
+        }
         var answer = await window.Dialogs.ShowAsync($"Delete {take.Name}?",
             Ui.Muted("The take's folder (video, event log and the copy of the script) is deleted. Renders made from it are kept.", 12),
             new DialogChoice("cancel", "Cancel", "ghost", IsCancel: true),
             new DialogChoice("delete", "Delete take", "record"));
         if (answer != "delete") return;
+        if (Busy(take) is { } after)
+        {
+            window.Notice($"{take.Name} was not deleted. {after}", problem: true);
+            return;
+        }
         // Only folders inside this project's takes folder that hold a take manifest are ever deleted.
         var takesRoot = Path.GetFullPath(window.Session.Project!.TakesDirectory) + Path.DirectorySeparatorChar;
         var target = Path.GetFullPath(take.Directory);

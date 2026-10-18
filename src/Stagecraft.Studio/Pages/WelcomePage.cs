@@ -95,6 +95,7 @@ internal sealed class WelcomePage(MainWindow window) : IStudioPage
 
     async Task CreateAsync(ScriptTemplate template)
     {
+        if (window.Runs.IsRunning || !window.ConfirmDiscard()) return;
         var folder = await PickFolderAsync($"Choose an empty folder for the {template.Name} project");
         if (folder is null) return;
         Create(folder, template);
@@ -122,6 +123,11 @@ internal sealed class WelcomePage(MainWindow window) : IStudioPage
 
     internal void Open(string folder)
     {
+        if (window.Runs.IsRunning)
+        {
+            window.Notice("A run is in progress. Stop it before opening another project.", problem: true);
+            return;
+        }
         if (!window.ConfirmDiscard()) return;
         try
         {

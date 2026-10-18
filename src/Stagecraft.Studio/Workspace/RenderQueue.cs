@@ -22,6 +22,7 @@ public sealed class RenderJob
     public double Progress { get; internal set; }
     public string? Message { get; internal set; }
     internal Process? Process { get; set; }
+    internal bool CancelRequested { get; set; }
 }
 
 /// <summary>
@@ -85,9 +86,9 @@ public sealed class RenderQueue
             }
             else if (job.State == RenderJobState.Running)
             {
-                try { job.Process?.StandardInput.Close(); }
-                catch (IOException) { }
-                catch (InvalidOperationException) { }
+                // Before the child has started this only marks the job; RunAsync closes stdin once it exists.
+                job.CancelRequested = true;
+                CloseInput(job.Process);
             }
         }
         Changed?.Invoke();
@@ -97,6 +98,13 @@ public sealed class RenderQueue
     {
         lock (gate) jobs.RemoveAll(j => j.State is RenderJobState.Done or RenderJobState.Failed or RenderJobState.Cancelled);
         Changed?.Invoke();
+    }
+
+    static void CloseInput(Process? process)
+    {
+        try { process?.StandardInput.Close(); }
+        catch (IOException) { }
+        catch (InvalidOperationException) { }
     }
 
     void Pump()
@@ -125,10 +133,18 @@ public sealed class RenderQueue
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+                StandardErrorEncoding = System.Text.Encoding.UTF8,
             };
             foreach (var a in Arguments(job, locateFfmpeg())) info.ArgumentList.Add(a);
             using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start stagecraft.exe.");
-            job.Process = process;
+            bool cancelled;
+            lock (gate)
+            {
+                job.Process = process;
+                cancelled = job.CancelRequested;
+            }
+            if (cancelled) CloseInput(process);
             Changed?.Invoke();
             var lastError = "";
             var stderr = Task.Run(async () =>
@@ -166,14 +182,22 @@ public sealed class RenderQueue
                 if (job.State == RenderJobState.Failed) job.Message ??= lastError.Length > 0 ? lastError : $"stagecraft render exited with code {process.ExitCode}.";
             }
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            job.State = RenderJobState.Failed;
-            job.Message = ex.Message;
+            // Whatever went wrong, the job ends and the queue moves on.
+            lock (gate)
+            {
+                job.State = job.CancelRequested ? RenderJobState.Cancelled : RenderJobState.Failed;
+                job.Message = job.CancelRequested ? null : ex.Message;
+            }
         }
         finally
         {
-            job.Process = null;
+            lock (gate)
+            {
+                job.Process = null;
+                if (job.State == RenderJobState.Running) job.State = RenderJobState.Failed;
+            }
             Changed?.Invoke();
             Pump();
         }

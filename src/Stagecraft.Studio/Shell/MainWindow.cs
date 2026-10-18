@@ -91,7 +91,7 @@ public sealed class MainWindow : Window
                 session.OpenProject(folder);
                 page = StudioPage.Script;
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Notice($"Could not open {folder}: {ex.Message}", problem: true);
             }
@@ -299,8 +299,21 @@ public sealed class MainWindow : Window
 
     void OpenScript(string path)
     {
+        if (Runs.IsRunning)
+        {
+            Notice("A run is in progress. Stop it before switching scripts.", problem: true);
+            return;
+        }
         if (!ConfirmDiscard()) return;
-        session.OpenScript(path);
+        try
+        {
+            session.OpenScript(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Notice($"Could not open {System.IO.Path.GetFileName(path)}: {ex.Message}", problem: true);
+            return;
+        }
         Navigate(StudioPage.Script);
     }
 
@@ -310,15 +323,70 @@ public sealed class MainWindow : Window
         return Ui.Card(Ui.Stack(8, keys, Ui.Muted("Stops a run at once and releases every held key and button.", 10)), 12);
     }
 
-    /// <summary>Unsaved edits are never lost silently: they are saved first.</summary>
+    /// <summary>
+    /// Saves unsaved edits before something replaces the script (switching, closing). False when they could not be
+    /// saved; the caller must then stay put so nothing is lost.
+    /// </summary>
     internal bool ConfirmDiscard()
     {
-        if (session.Document is { IsDirty: true })
+        if (session.Document is not { IsDirty: true } doc) return true;
+        if (doc.ChangedOnDisk())
+        {
+            // Both sides changed: never pick a winner silently.
+            _ = SaveAsync();
+            return false;
+        }
+        return TrySave();
+    }
+
+    /// <summary>
+    /// Saves the script. When the file also changed outside the Studio, asks whether to overwrite it or reload it.
+    /// </summary>
+    internal async Task<bool> SaveAsync()
+    {
+        if (session.Document is not { } doc) return true;
+        if (doc.ChangedOnDisk())
+        {
+            var answer = await dialogs.ShowAsync($"{doc.FileName} changed outside the Studio",
+                Ui.Muted(doc.IsDirty
+                    ? "Keep the edits made here and overwrite the file, or reload the file and lose them."
+                    : "Reload the file to see the other program's changes, or overwrite them with the text shown here.", 12),
+                new DialogChoice("cancel", "Cancel", "ghost", IsCancel: true),
+                new DialogChoice("reload", "Reload", "ghost"),
+                new DialogChoice("overwrite", "Overwrite", "primary"));
+            if (answer == "reload")
+            {
+                try
+                {
+                    session.OpenScript(doc.Path);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Notice($"Could not reload {doc.FileName}: {ex.Message}", problem: true);
+                    return false;
+                }
+                Notice($"Reloaded {doc.FileName}.");
+                return true;
+            }
+            if (answer != "overwrite") return false;
+        }
+        return TrySave();
+    }
+
+    bool TrySave()
+    {
+        if (session.Document is not { } doc) return true;
+        try
         {
             session.Save();
-            Notice($"Saved {session.Document.FileName}.");
+            Notice($"Saved {doc.FileName}.");
+            return true;
         }
-        return true;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Notice($"Could not save {doc.FileName}: {ex.Message}", problem: true);
+            return false;
+        }
     }
 
     void OnKeyDown(object? sender, KeyEventArgs e)
@@ -327,8 +395,7 @@ public sealed class MainWindow : Window
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         if (ctrl && e.Key == Key.S && session.Document is not null)
         {
-            session.Save();
-            Notice($"Saved {session.Document.FileName}.");
+            _ = SaveAsync();
             e.Handled = true;
         }
         else if (pages.TryGetValue(page, out var p))
@@ -347,7 +414,11 @@ public sealed class MainWindow : Window
                 return;
             }
         }
-        ConfirmDiscard();
+        if (!ConfirmDiscard())
+        {
+            e.Cancel = true;
+            return;
+        }
         Runs.Dispose();
     }
 }

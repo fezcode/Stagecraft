@@ -176,6 +176,90 @@ public sealed class StudioWindowTests : IDisposable
         Assert.Equal("no", answer.Result);
     }
 
+    [AvaloniaFact]
+    public void A_script_changed_outside_the_studio_is_reloaded_into_the_editor()
+    {
+        StudioProject.CreateNew(root, ScriptTemplates.ReadmeGif, "demo.stage");
+        var window = Show(NewSession(), root);
+        var script = (ScriptPage)window.Page(StudioPage.Script);
+        var path = Path.Combine(root, "demo.stage");
+
+        File.WriteAllText(path, "wait 5s\n");
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(5));
+        window.Navigate(StudioPage.Script);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal("wait 5s\n", script.Editor.Text);
+        Assert.Equal("wait 5s\n", window.Session.Document!.Text);
+        Assert.False(window.Session.Document.IsDirty);
+    }
+
+    [AvaloniaFact]
+    public void Unsaved_edits_to_a_script_also_changed_outside_ask_before_anything_is_overwritten()
+    {
+        StudioProject.CreateNew(root, ScriptTemplates.ReadmeGif, "demo.stage");
+        var window = Show(NewSession(), root);
+        var script = (ScriptPage)window.Page(StudioPage.Script);
+        var path = Path.Combine(root, "demo.stage");
+        script.Editor.Inner.Document.Insert(0, "# mine\n");
+        File.WriteAllText(path, "wait 5s\n");
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(5));
+
+        Assert.False(window.ConfirmDiscard());
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("demo.stage changed outside the Studio", window.Dialogs.OpenTitle);
+        Assert.Equal("wait 5s\n", File.ReadAllText(path));
+
+        window.Dialogs.Answer("overwrite");
+        Dispatcher.UIThread.RunJobs();
+        Assert.StartsWith("# mine", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public void A_script_that_cannot_be_saved_reports_it_and_keeps_the_edits()
+    {
+        StudioProject.CreateNew(root, ScriptTemplates.ReadmeGif, "demo.stage");
+        var window = Show(NewSession(), root);
+        var script = (ScriptPage)window.Page(StudioPage.Script);
+        var path = Path.Combine(root, "demo.stage");
+        script.Editor.Inner.Document.Insert(0, "# mine\n");
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.False(window.ConfirmDiscard());
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(window.Session.Document!.IsDirty);
+            Assert.Contains(All<TextBlock>(window), t => t.Text?.StartsWith("Could not save demo.stage", StringComparison.Ordinal) == true);
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+        }
+    }
+
+    [AvaloniaFact]
+    public void A_take_that_is_still_recording_is_not_deleted()
+    {
+        StudioProject.CreateNew(root, ScriptTemplates.ReadmeGif, "demo.stage");
+        var take = Path.Combine(root, "takes", "2026-10-18_09-00-00_demo");
+        Directory.CreateDirectory(take);
+        File.WriteAllText(Path.Combine(take, "take.json"), """
+            {"format":"stagecraft.take/1","stagecraftVersion":"0.1.0","createdUtc":"2026-10-18T09:00:00Z","status":"recording",
+             "script":{"path":"demo.stage","sha256":"x","copy":"script.stage"},"clock":{"kind":"qpc","frequency":10000000,"t0Qpc":0},
+             "duration":4,"seed":42,"warnings":[]}
+            """);
+        var window = Show(NewSession(), root);
+        window.Navigate(StudioPage.Takes);
+        Dispatcher.UIThread.RunJobs();
+
+        ButtonNamed(window, "Delete 2026-10-18_09-00-00_demo").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(window.Dialogs.IsOpen);
+        Assert.True(Directory.Exists(take));
+        Assert.Contains(All<TextBlock>(window), t => t.Text?.Contains("was not deleted", StringComparison.Ordinal) == true);
+    }
+
     static async Task WaitForAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);

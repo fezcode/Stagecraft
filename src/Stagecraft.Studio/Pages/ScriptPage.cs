@@ -37,7 +37,7 @@ internal sealed class ScriptPage : IStudioPage
     readonly Border runCard;
     readonly ContentControl actions = new();
     readonly Grid view;
-    string? loadedPath;
+    ScriptDocument? loadedDocument;
     string? modelTake;
     TakeItem? previewTake;
     bool updatingPicker;
@@ -134,15 +134,24 @@ internal sealed class ScriptPage : IStudioPage
     public void Refresh()
     {
         var doc = window.Session.Document;
-        if (doc is not null && doc.Path != loadedPath)
+        if (doc is not null && doc != loadedDocument)
         {
+            // A new document (opened, or reloaded after an outside change): the editor shows exactly its text.
             editor.Load(doc.Text);
-            loadedPath = doc.Path;
+            loadedDocument = doc;
             modelTake = null;
         }
-        else if (doc is not null && doc.ChangedOnDisk() && !doc.IsDirty)
+        else if (doc is not null && !doc.IsDirty && !window.Runs.IsRunning && doc.ChangedOnDisk())
         {
-            window.Session.OpenScript(doc.Path);
+            try
+            {
+                window.Session.OpenScript(doc.Path);
+                window.Notice($"Reloaded {doc.FileName}: it changed outside the Studio.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                window.Notice($"Could not reload {doc.FileName}: {ex.Message}", problem: true);
+            }
             return;
         }
         RefreshTakes();
@@ -254,7 +263,7 @@ internal sealed class ScriptPage : IStudioPage
         else
         {
             row.Children.Add(Ui.IconButton(Glyphs.Format, "Format", Format, "ghost"));
-            row.Children.Add(Ui.IconButton(Glyphs.Save, "Save", () => { window.Session.Save(); window.Notice("Saved."); }, "ghost"));
+            row.Children.Add(Ui.IconButton(Glyphs.Save, "Save", () => _ = window.SaveAsync(), "ghost"));
             row.Children.Add(new Border { Width = 1, Height = 22, Background = Tokens.Brush(p => p.Line), Margin = new Thickness(6, 0) });
             foreach (var (mode, glyph, label, style) in new[]
             {
@@ -333,13 +342,20 @@ internal sealed class ScriptPage : IStudioPage
         playheadLabel.Text = Ui.Seconds(t);
         if (timeline.Model.ActionAt(t) is { Line: > 0 } action) editor.ShowRunLine(window.Runs.IsRunning ? null : action.Line);
         if (previewTake is not { } take) return;
-        var png = await window.Preview.FrameAtAsync(take.RawVideo, t);
-        if (png is null || previewTake?.Directory != take.Directory) return;
-        using var stream = new MemoryStream(png);
-        var old = frame.Source as IDisposable;
-        frame.Source = new Bitmap(stream);
-        old?.Dispose();
-        previewCaption.Text = $"Raw take at {Ui.Seconds(t)}. Effects appear in the render.";
+        try
+        {
+            var png = await window.Preview.FrameAtAsync(take.RawVideo, t);
+            if (png is null || previewTake?.Directory != take.Directory) return;
+            using var stream = new MemoryStream(png);
+            var old = frame.Source as IDisposable;
+            frame.Source = new Bitmap(stream);
+            old?.Dispose();
+            previewCaption.Text = $"Raw take at {Ui.Seconds(t)}. Effects appear in the render.";
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            previewCaption.Text = $"No preview frame: {ex.Message}";
+        }
     }
 
     // ---- Runs -------------------------------------------------------------------------------------------------
@@ -367,13 +383,17 @@ internal sealed class ScriptPage : IStudioPage
                 new DialogChoice("go", verb, mode == RunMode.Record ? "record" : "primary"));
             if (answer != "go") return;
         }
-        window.Session.Save();
+        if (doc.IsDirty || doc.ChangedOnDisk())
+        {
+            if (!await window.SaveAsync()) return;
+            doc = window.Session.Document!;
+        }
         runLog.Children.Clear();
         runCard.IsVisible = true;
         Log($"{RunService.Arguments(mode, doc.FileName, window.Session.Settings.RehearseSpeed)[0]} {doc.FileName}", p => p.Muted);
         try
         {
-            window.Runs.Start(cli, mode, doc.Path, Path.GetDirectoryName(doc.Path)!, window.Session.Settings.RehearseSpeed);
+            window.Runs.Start(cli, mode, doc.Path, Path.GetDirectoryName(doc.Path)!, window.Session.Settings.RehearseSpeed, window.Session.Project?.TakesDirectory);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

@@ -56,7 +56,10 @@ public sealed class ScriptDocument
     public void Save()
     {
         var output = NewLine == "\n" ? text : text.Replace("\n", NewLine, StringComparison.Ordinal);
-        File.WriteAllText(Path, output, new UTF8Encoding(HasBom));
+        // Write beside the script and swap it in, so a failed save never leaves a half-written script.
+        var temp = Path + ".saving";
+        File.WriteAllText(temp, output, new UTF8Encoding(HasBom));
+        File.Move(temp, Path, overwrite: true);
         savedText = text;
         savedWriteTimeUtc = File.GetLastWriteTimeUtc(Path);
         Changed?.Invoke();

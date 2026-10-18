@@ -35,8 +35,25 @@ public sealed class StudioProject
     public string Root { get; }
     public ProjectConfig Config { get; private set; }
     public string Name => Config.Name;
-    public string TakesDirectory => Path.Combine(Root, Config.TakesDir);
-    public string OutputDirectory => Path.Combine(Root, Config.OutputDir);
+    /// <summary>Always a folder strictly inside the project (a config pointing elsewhere falls back to <c>takes</c>).</summary>
+    public string TakesDirectory => Inside(Config.TakesDir, "takes");
+
+    public string OutputDirectory => Inside(Config.OutputDir, "out");
+
+    string Inside(string relative, string fallback)
+    {
+        var root = Root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        try
+        {
+            var full = Path.GetFullPath(Path.Combine(Root, relative));
+            if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && full.Length > root.Length) return full.TrimEnd(Path.DirectorySeparatorChar);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            // An unusable path falls back below.
+        }
+        return Path.Combine(Root, fallback);
+    }
 
     public static StudioProject CreateNew(string root, ScriptTemplate template, string scriptFileName = "demo.stage")
     {

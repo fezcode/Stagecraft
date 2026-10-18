@@ -28,8 +28,10 @@ public sealed record RunMessage(string Kind, JsonElement Body)
 public sealed class RunService : IDisposable
 {
     Process? process;
+    volatile bool running;
 
-    public bool IsRunning => process is { HasExited: false };
+    /// <summary>True from <see cref="Start"/> until the run's output is drained and <see cref="Exited"/> was raised.</summary>
+    public bool IsRunning => running;
 
     public RunMode? Mode { get; private set; }
 
@@ -39,18 +41,19 @@ public sealed class RunService : IDisposable
     /// <summary>Raised once the process has exited, with its exit code.</summary>
     public event Action<int>? Exited;
 
-    public static IReadOnlyList<string> Arguments(RunMode mode, string script, double speed = 1.0)
+    /// <param name="takesDirectory">Where <c>run</c> writes the take (the project's takes folder).</param>
+    public static IReadOnlyList<string> Arguments(RunMode mode, string script, double speed = 1.0, string? takesDirectory = null)
     {
         var verb = mode switch { RunMode.DryRun => "dry-run", RunMode.Rehearse => "rehearse", _ => "run" };
         var args = new List<string> { verb, script, "--ipc" };
         if (mode == RunMode.Rehearse && Math.Abs(speed - 1.0) > 1e-9) args.AddRange(["--speed", speed.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        if (mode == RunMode.Record && takesDirectory is not null) args.AddRange(["--out", takesDirectory]);
         return args;
     }
 
-    public void Start(string stagecraftExe, RunMode mode, string script, string workingDirectory, double speed = 1.0)
+    public void Start(string stagecraftExe, RunMode mode, string script, string workingDirectory, double speed = 1.0, string? takesDirectory = null)
     {
-        if (IsRunning) throw new InvalidOperationException("A run is already in progress.");
-        process?.Dispose();
+        if (running) throw new InvalidOperationException("A run is already in progress.");
         var info = new ProcessStartInfo(stagecraftExe)
         {
             WorkingDirectory = workingDirectory,
@@ -62,21 +65,36 @@ public sealed class RunService : IDisposable
             StandardOutputEncoding = System.Text.Encoding.UTF8,
             StandardErrorEncoding = System.Text.Encoding.UTF8,
         };
-        foreach (var a in Arguments(mode, script, speed)) info.ArgumentList.Add(a);
+        foreach (var a in Arguments(mode, script, speed, takesDirectory)) info.ArgumentList.Add(a);
         var p = new Process { StartInfo = info, EnableRaisingEvents = true };
         p.OutputDataReceived += (_, e) => { if (e.Data is { } line) Message?.Invoke(Parse(line)); };
         p.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Message?.Invoke(Output(e.Data, "stderr")); };
         p.Exited += (_, _) =>
         {
-            // Drain the output first so `done` arrives before the exit notification.
+            // Drain the output first so `done` arrives before the exit notification. This handler owns the process:
+            // it is disposed here, never by a later Start.
             p.WaitForExit();
-            Exited?.Invoke(p.ExitCode);
+            var code = p.ExitCode;
+            if (ReferenceEquals(process, p)) process = null;
+            p.Dispose();
+            running = false;
+            Exited?.Invoke(code);
         };
+        running = true;
+        try
+        {
+            p.Start();
+        }
+        catch
+        {
+            running = false;
+            p.Dispose();
+            throw;
+        }
         Mode = mode;
-        p.Start();
+        process = p;
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
-        process = p;
     }
 
     public void ApprovePreflight() => Send("""{"type":"preflight","approve":true}""");
@@ -96,11 +114,11 @@ public sealed class RunService : IDisposable
 
     void Send(string json)
     {
-        if (!IsRunning) return;
+        if (!running || process is not { } p) return;
         try
         {
-            process!.StandardInput.WriteLine(json);
-            process.StandardInput.Flush();
+            p.StandardInput.WriteLine(json);
+            p.StandardInput.Flush();
         }
         catch (IOException)
         {
@@ -137,9 +155,9 @@ public sealed class RunService : IDisposable
         return new RunMessage("output", doc.RootElement.Clone());
     }
 
+    /// <summary>Aborts a run in progress through the protocol; the run's own exit handler disposes the process.</summary>
     public void Dispose()
     {
-        if (IsRunning) Abort();
-        process?.Dispose();
+        if (running) Abort();
     }
 }

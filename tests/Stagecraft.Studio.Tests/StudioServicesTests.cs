@@ -19,6 +19,51 @@ public sealed class StudioServicesTests : IDisposable
         Assert.Equal(["dry-run", "a.stage", "--ipc"], RunService.Arguments(RunMode.DryRun, "a.stage"));
         Assert.Equal(["rehearse", "a.stage", "--ipc", "--speed", "0.5"], RunService.Arguments(RunMode.Rehearse, "a.stage", 0.5));
         Assert.Equal(["rehearse", "a.stage", "--ipc"], RunService.Arguments(RunMode.Rehearse, "a.stage", 1));
+        Assert.Equal(["run", "a.stage", "--ipc", "--out", @"C:\p\takes"], RunService.Arguments(RunMode.Record, "a.stage", 1, @"C:\p\takes"));
+        Assert.Equal(["rehearse", "a.stage", "--ipc"], RunService.Arguments(RunMode.Rehearse, "a.stage", 1, @"C:\p\takes"));
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData(@"..\elsewhere")]
+    [InlineData(@"C:\Windows")]
+    public void A_takes_folder_outside_the_project_falls_back_to_takes(string configured)
+    {
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "stagecraft.json"), System.Text.Json.JsonSerializer.Serialize(new { takesDir = configured }));
+        var project = StudioProject.Open(root);
+        Assert.Equal(Path.Combine(Path.GetFullPath(root), "takes"), project.TakesDirectory);
+    }
+
+    [Fact]
+    public void A_takes_folder_inside_the_project_is_used()
+    {
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "stagecraft.json"), """{"takesDir":"recordings"}""");
+        Assert.Equal(Path.Combine(Path.GetFullPath(root), "recordings"), StudioProject.Open(root).TakesDirectory);
+    }
+
+    [Fact]
+    public void A_failed_save_leaves_the_script_as_it_was()
+    {
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "a.stage");
+        File.WriteAllText(path, "wait 1s\n");
+        var doc = ScriptDocument.Load(path);
+        doc.Text = "wait 2s\n";
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.ThrowsAny<UnauthorizedAccessException>(doc.Save);
+            Assert.Equal("wait 1s\n", File.ReadAllText(path));
+            Assert.True(doc.IsDirty);
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+            File.Delete(path + ".saving");
+        }
     }
 
     [Fact]
