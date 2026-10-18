@@ -45,7 +45,7 @@ public class PlainRenderAndSyncTests
     }
 
     [Fact]
-    public void SyncProbeAnalyzer_verifies_click_patch_color_change_within_one_frame()
+    public void SyncProbeAnalyzer_finds_the_patch_flip_and_its_signed_delay()
     {
         var dark = RawCanvasFrame.CreateSolid(32, 32, 20, 20, 20);
         var flipped = RawCanvasFrame.CreateSolid(32, 32, 40, 220, 60); // patch turns bright green at frame 6 (t = 0.100s @ 60fps)
@@ -66,7 +66,42 @@ public class PlainRenderAndSyncTests
         var probe = SyncProbeAnalyzer.VerifyClickPatchFlip(source, events, new PixelRect(8, 8, 16, 16));
         Assert.True(probe.Passed);
         Assert.Equal(6, probe.FirstChangedFrameIndex);
-        Assert.True(probe.DeltaSeconds <= 0.034);
+        Assert.InRange(probe.DeltaSeconds, 0, 0.034);
+    }
+
+    static SyncProbeResult ProbeWithFlipAt(int flipFrame, double pressSeconds)
+    {
+        var dark = RawCanvasFrame.CreateSolid(32, 32, 20, 20, 20);
+        var lit = RawCanvasFrame.CreateSolid(32, 32, 40, 220, 60);
+        var frames = Enumerable.Range(0, 30).Select(i => i >= flipFrame ? lit : dark).ToList();
+        using var source = new InMemoryVideoFrameSource(32, 32, 60.0, frames);
+        TakeEvent[] events = [new PointerDownEvent { T = pressSeconds, Button = "left", X = 16, Y = 16 }];
+        return SyncProbeAnalyzer.VerifyClickPatchFlip(source, events, new PixelRect(8, 8, 16, 16));
+    }
+
+    [Fact]
+    public void SyncProbe_accepts_the_render_and_compose_latency_of_a_real_app()
+    {
+        // Measured on TargetApp: the app handles the press ~13 ms after it, and its repaint reaches the video ~43 ms
+        // later (render tick, composition, frame-rate rounding): about 56 ms in all at 60 fps.
+        var probe = ProbeWithFlipAt(flipFrame: 10, pressSeconds: 10 / 60.0 - 0.056);
+        Assert.True(probe.Passed, $"delta {probe.DeltaSeconds * 1000:0.0} ms, allowed {probe.MaxAllowedDeltaSeconds * 1000:0.0} ms");
+    }
+
+    [Fact]
+    public void SyncProbe_fails_when_the_video_shows_the_reaction_before_the_press()
+    {
+        // A reaction cannot precede its cause: the video clock would be running early against the event clock.
+        var probe = ProbeWithFlipAt(flipFrame: 10, pressSeconds: 10 / 60.0 + 0.020);
+        Assert.False(probe.Passed);
+        Assert.True(probe.DeltaSeconds < 0);
+    }
+
+    [Fact]
+    public void SyncProbe_fails_when_the_video_lags_the_events_by_several_frames()
+    {
+        var probe = ProbeWithFlipAt(flipFrame: 20, pressSeconds: 20 / 60.0 - 0.120);
+        Assert.False(probe.Passed);
     }
 
     [Fact]

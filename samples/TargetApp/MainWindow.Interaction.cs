@@ -11,14 +11,28 @@ public sealed partial class MainWindow
     void WireInteraction()
     {
         // Every mouse-down anywhere flips the patch, even when a control handles the press (spec 02 §4 sync probe).
-        AddHandler(PointerPressedEvent, (_, _) => FlipSyncPatch(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            var p = e.GetPosition(this);
+            InteractionLog.Write($"window pressed at ({p.X:0},{p.Y:0}) source={(e.Source as Control)?.Name ?? e.Source?.GetType().Name} left={e.GetCurrentPoint(this).Properties.IsLeftButtonPressed}");
+            FlipSyncPatch();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            var p = e.GetPosition(this);
+            InteractionLog.Write($"window released at ({p.X:0},{p.Y:0}) source={(e.Source as Control)?.Name ?? e.Source?.GetType().Name} captured={e.Pointer.Captured?.GetType().Name}");
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         // The chip owns the pointer capture once pressed, so it sees every move and the release; the zone is found by
         // hit-testing the release point, never by waiting for the zone's own (never raised) release event.
         DraggableChip.PointerPressed += OnChipPressed;
         DraggableChip.PointerMoved += OnChipMoved;
         DraggableChip.PointerReleased += OnChipReleased;
-        DraggableChip.PointerCaptureLost += (_, _) => CancelDrag();
+        DraggableChip.PointerCaptureLost += (_, _) =>
+        {
+            InteractionLog.Write($"chip lost capture (dragging={drag.IsDragging})");
+            CancelDrag();
+        };
     }
 
     void FlipSyncPatch()
@@ -35,6 +49,7 @@ public sealed partial class MainWindow
         var p = e.GetPosition(this);
         drag.Begin(p.X, p.Y);
         e.Pointer.Capture(DraggableChip);
+        InteractionLog.Write($"chip drag begins at ({p.X:0},{p.Y:0}); zone A {ZoneRect(DropZoneA, "Zone A")}; zone B {ZoneRect(DropZoneB, "Zone B")}; captured={e.Pointer.Captured == DraggableChip}");
         StatusText.Text = "Dragging chip";
         e.Handled = true;
     }
@@ -44,6 +59,7 @@ public sealed partial class MainWindow
         if (!drag.IsDragging) return;
         var p = e.GetPosition(this);
         drag.Move(p.X, p.Y);
+        InteractionLog.Write($"chip moved to ({p.X:0},{p.Y:0}) hovering={drag.HoveredZone ?? "-"}");
         DraggableChip.RenderTransform = new TranslateTransform(drag.Offset.Dx, drag.Offset.Dy);
         HighlightZone(DropZoneA, drag.HoveredZone == "Zone A");
         HighlightZone(DropZoneB, drag.HoveredZone == "Zone B");
@@ -51,9 +67,14 @@ public sealed partial class MainWindow
 
     void OnChipReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (!drag.IsDragging) return;
+        if (!drag.IsDragging)
+        {
+            InteractionLog.Write("chip released but no drag was in progress");
+            return;
+        }
         var p = e.GetPosition(this);
         var zone = drag.End(p.X, p.Y);
+        InteractionLog.Write($"chip released at ({p.X:0},{p.Y:0}) zone={zone ?? "none"}");
         ResetChip();
         e.Pointer.Capture(null);
         if (zone is null)
@@ -94,6 +115,7 @@ public sealed partial class MainWindow
     void ReportDrop(string zone)
     {
         DropStatus.Text = $"Dropped on {zone}";
+        InteractionLog.Write($"DropStatus text and name are now '{DropStatus.Text}'");
         StatusText.Text = $"Dropped on {zone}";
     }
 

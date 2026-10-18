@@ -42,9 +42,42 @@ public sealed class TargetAppRealScreenTests(ITestOutputHelper output) : IDispos
         output.WriteLine("NOTICE: this RealScreen test moves the real mouse and injects input into TargetApp.");
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        var code = CliApp.Run(args, stdout, stderr, new PhysicalScriptFiles());
+        // TargetApp (launched by the run, inheriting this variable) logs what it received.
+        var appLog = Path.Combine(workDir, "targetapp.log");
+        Environment.SetEnvironmentVariable("STAGECRAFT_TARGETAPP_LOG", appLog);
+        int code;
+        try
+        {
+            code = CliApp.Run(args, stdout, stderr, new PhysicalScriptFiles());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("STAGECRAFT_TARGETAPP_LOG", null);
+        }
         output.WriteLine(stdout.ToString());
         output.WriteLine(stderr.ToString());
+        output.WriteLine("TargetApp received:");
+        output.WriteLine(File.Exists(appLog) ? File.ReadAllText(appLog) : "(nothing logged)");
+        // Where the runner resolved targets and pressed, in the take's own words (the folder is deleted afterwards).
+        var takes = Path.Combine(workDir, "takes");
+        if (Directory.Exists(takes))
+        {
+            foreach (var take in Directory.GetDirectories(takes))
+            {
+                foreach (var name in new[] { "run.log", "events.jsonl" })
+                {
+                    var file = Path.Combine(take, name);
+                    if (!File.Exists(file)) continue;
+                    output.WriteLine($"{name}:");
+                    foreach (var line in File.ReadLines(file))
+                    {
+                        if (name == "run.log" || !line.Contains("\"pointer.move\"", StringComparison.Ordinal)) output.WriteLine("  " + line);
+                    }
+                }
+                var manifest = Path.Combine(take, "take.json");
+                if (File.Exists(manifest)) output.WriteLine("take.json: " + File.ReadAllText(manifest));
+            }
+        }
         return code;
     }
 
@@ -59,7 +92,7 @@ public sealed class TargetAppRealScreenTests(ITestOutputHelper output) : IDispos
 
     [Fact]
     [Trait("Category", "RealScreen")]
-    public void Sync_probe_patch_flip_is_within_one_frame_plus_app_latency_of_pointer_down()
+    public void Sync_probe_shows_video_and_events_on_one_clock()
     {
         var script = WriteScript("sync.stage", TargetAppScripts.SyncProbe(TargetAppExe()));
         var takes = Path.Combine(workDir, "takes");
@@ -81,6 +114,21 @@ public sealed class TargetAppRealScreenTests(ITestOutputHelper output) : IDispos
         using var frames = new FfmpegVideoFrameSource(ffmpeg.ExePath, Path.Combine(takeDir, video.File), video.Width, video.Height, video.Fps, video.Frames);
         var probe = SyncProbeAnalyzer.VerifyClickPatchFlip(frames, events, rect);
         output.WriteLine($"pointer.down {probe.PointerDownTimeSeconds:0.000}s, patch changed at frame {probe.FirstChangedFrameIndex} ({probe.FirstChangedFrameTimeSeconds:0.000}s), delta {probe.DeltaSeconds * 1000:0.0} ms, allowed {probe.MaxAllowedDeltaSeconds * 1000:0.0} ms");
+        // Split the delta: when TargetApp handled the press (its log carries the shared QPC clock) versus when the
+        // flipped patch reached the video. A small first part means input and video share one clock.
+        var appLog = Path.Combine(workDir, "targetapp.log");
+        var pressLine = File.Exists(appLog) ? File.ReadLines(appLog).FirstOrDefault(l => l.Contains("window pressed", StringComparison.Ordinal)) : null;
+        if (pressLine is not null && System.Text.RegularExpressions.Regex.Match(pressLine, @"qpc=(\d+)") is { Success: true } m)
+        {
+            var appT = (long.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) - manifest.Clock.T0Qpc) / (double)manifest.Clock.Frequency;
+            var toApp = appT - probe.PointerDownTimeSeconds;
+            var toVideo = probe.FirstChangedFrameTimeSeconds - appT;
+            output.WriteLine($"press -> app handled it: {toApp * 1000:0.0} ms; app -> flip in video: {toVideo * 1000:0.0} ms");
+            // Events are stamped right after SendInput, so the app sees the press shortly after its timestamp.
+            Assert.InRange(toApp, 0, (1.0 / video.Fps) + 0.010);
+            // The video shows the repaint after the app made it, within render tick + composition + rounding.
+            Assert.InRange(toVideo, 0, 3.0 / video.Fps);
+        }
         Assert.True(probe.Passed, $"sync probe failed: delta {probe.DeltaSeconds * 1000:0.0} ms > {probe.MaxAllowedDeltaSeconds * 1000:0.0} ms");
     }
 

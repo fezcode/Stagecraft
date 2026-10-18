@@ -13,17 +13,23 @@ public sealed record SyncProbeResult(
     double MaxAllowedDeltaSeconds);
 
 /// <summary>
-/// Verifies frame-to-event clock synchronisation on a take (spec 02 §4, §8):
-/// finds the first frame where a sync patch region changes colour after <c>pointer.down</c> and checks that
-/// <c>|Δt| &lt;= 1 frame + appLatencyTolerance</c> (default 34 ms at 60 fps).
+/// Verifies frame-to-event clock synchronisation on a take (spec 02 §4, §8): finds the first frame where a sync
+/// patch changes colour and measures <c>Δ = frame time − pointer.down time</c>, signed. A reaction never precedes
+/// its cause, so <c>Δ &lt; 0</c> (beyond rounding) means the video clock runs early and fails. The upper bound is
+/// two frames (the app's next render tick, then composition and frame-rate rounding) plus the app's own reaction
+/// time, <paramref name="appLatencySeconds"/>. On TargetApp at 60 fps the press is handled ~13 ms after it and the
+/// repaint reaches the video ~43 ms later.
 /// </summary>
 public static class SyncProbeAnalyzer
 {
+    /// <summary>How far before the press a flip may appear: timestamp rounding only.</summary>
+    const double EarlyToleranceSeconds = 0.002;
+
     public static SyncProbeResult VerifyClickPatchFlip(
         IVideoFrameSource source,
         IReadOnlyList<TakeEvent> events,
         PixelRect patchRect,
-        double maxAllowedDeltaSeconds = 0.034)
+        double appLatencySeconds = 0.035)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(events);
@@ -56,19 +62,19 @@ public static class SyncProbeAnalyzer
                 FirstChangedFrameIndex: -1,
                 FirstChangedFrameTimeSeconds: double.NaN,
                 DeltaSeconds: double.PositiveInfinity,
-                MaxAllowedDeltaSeconds: maxAllowedDeltaSeconds);
+                MaxAllowedDeltaSeconds: (2.0 / source.Fps) + appLatencySeconds);
         }
 
         var frameTime = changedIndex / source.Fps;
-        var delta = Math.Abs(frameTime - firstDown.T);
-        var oneFramePlusTolerance = Math.Max(maxAllowedDeltaSeconds, (1.0 / source.Fps) + 0.018);
+        var delta = frameTime - firstDown.T;
+        var allowed = (2.0 / source.Fps) + appLatencySeconds;
 
         return new SyncProbeResult(
-            Passed: delta <= oneFramePlusTolerance + 1e-6,
+            Passed: delta >= -EarlyToleranceSeconds && delta <= allowed + 1e-6,
             PointerDownTimeSeconds: firstDown.T,
             FirstChangedFrameIndex: changedIndex,
             FirstChangedFrameTimeSeconds: frameTime,
             DeltaSeconds: delta,
-            MaxAllowedDeltaSeconds: oneFramePlusTolerance);
+            MaxAllowedDeltaSeconds: allowed);
     }
 }

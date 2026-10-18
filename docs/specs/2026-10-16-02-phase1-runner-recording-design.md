@@ -91,8 +91,12 @@ synthetic stamped frames).
   problem, only the app's reaction latency, which is real and fine.
 - **Validation**: in tests and in `run --verify`, a *sync probe* scene can be added automatically: the TargetApp
   (or an overlay *inside the captured window* of TargetApp only) flips a colour patch on mouse-down; the checker
-  finds the first frame where the patch changed and compares with the event time. Acceptance: |Δ| ≤ 1 frame + app
-  latency (≤ 34 ms at 60 fps).
+  finds the first frame where the patch changed and compares with the event time. Acceptance (signed, revised
+  2026-10-18 after measuring): Δ ≥ 0, since a reaction never precedes its cause, and Δ ≤ 2 frames + 35 ms of app
+  reaction time (≈ 68 ms at 60 fps). Measured on TargetApp: the app handles the press ~13 ms after its timestamp
+  and the repaint reaches the video ~43 ms later (render tick, composition, frame-rate rounding). The RealScreen
+  test also checks each half on the shared QPC clock (TargetApp logs it): press → app ≤ 1 frame + 10 ms, and
+  app → video ≤ 3 frames.
 
 ## 5. Components in detail
 
