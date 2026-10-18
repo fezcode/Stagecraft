@@ -1,0 +1,19 @@
+{
+  "name": "phosphor",
+  "accent": "#10b981",
+  "accent2": "#a3e635",
+  "ink": "#ecfdf5",
+  "paper": "#05140f",
+  "surface": "#0b2219",
+  "muted": "#6ee7b7",
+  "danger": "#f43f5e",
+  "success": "#34d399",
+  "fontUi": "Inter",
+  "fontDisplay": "Inter",
+  "fontMono": "JetBrains Mono",
+  "cornerRadius": 12,
+  "shadowBlur": 26,
+  "captionGlassBlur": 16,
+  "keycastBg": "#0b2219e6",
+  "keycastFg": "#ecfdf5"
+}

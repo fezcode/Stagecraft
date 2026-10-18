@@ -1,0 +1,12 @@
+{
+  "name": "docs-gif",
+  "description": "README GIFs: 960 px at 15 fps, high-contrast cursor, flat background, no grain or blur",
+  "theme": "midnight",
+  "background": { "kind": "solid", "colors": ["#1e1b4b"] },
+  "frame": { "paddingPercent": 3, "radius": 10, "shadow": "none", "border": true },
+  "cursor": { "style": "arrow-modern", "size": 1.25, "tilt": "on", "ripple": true, "autoCursor": true, "highContrast": true },
+  "camera": { "autoZoom": false },
+  "keycast": { "enabled": true, "style": "bar", "position": "bottom" },
+  "transition": { "name": "cut", "seconds": 0 },
+  "output": { "maxWidth": 960, "fps": 15 }
+}

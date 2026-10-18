@@ -1,0 +1,19 @@
+{
+  "name": "mono",
+  "accent": "#e5e7eb",
+  "accent2": "#a1a1aa",
+  "ink": "#fafafa",
+  "paper": "#09090b",
+  "surface": "#18181b",
+  "muted": "#71717a",
+  "danger": "#f87171",
+  "success": "#a1a1aa",
+  "fontUi": "Inter",
+  "fontDisplay": "Inter",
+  "fontMono": "JetBrains Mono",
+  "cornerRadius": 10,
+  "shadowBlur": 20,
+  "captionGlassBlur": 14,
+  "keycastBg": "#18181be6",
+  "keycastFg": "#fafafa"
+}

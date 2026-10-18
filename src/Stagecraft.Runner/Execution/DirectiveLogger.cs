@@ -1,10 +1,11 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Stagecraft.Lang.Binding;
 using Stagecraft.Lang.Formatting;
 using Stagecraft.Lang.Planning;
 using Stagecraft.Lang.Semantics;
 using Stagecraft.Lang.Syntax;
-using Stagecraft.Runner.Fakes;
 using Stagecraft.Timeline;
 using Stagecraft.Timeline.Events;
 
@@ -16,6 +17,9 @@ namespace Stagecraft.Runner.Execution;
 /// </summary>
 public static class DirectiveLogger
 {
+    /// <summary>Warning logged when a tracked element can no longer be resolved (the last rect is kept).</summary>
+    public const string TrackLostCode = "STG2106";
+
     public static async Task ExecuteAsync(BoundStatement stmt, string stepId, bool isAsync, RunnerExecutionContext ctx, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(stmt);
@@ -41,6 +45,10 @@ public static class DirectiveLogger
                     captureRect = ctx.ToCaptureRect(screenRect);
                     break;
                 }
+                case WindowPointTarget hotspot when key == "hotspot":
+                    // A cursor hotspot is a point in the cursor art (logical px), not a place on screen: never resolve it.
+                    args[key] = JsonSerializer.SerializeToElement(new[] { hotspot.X.Value, hotspot.Y.Value });
+                    break;
                 case TargetExpr targetExpr:
                 {
                     var resolved = await ctx.ResolveAndRecordTargetAsync(targetExpr, stmt, stepId, ct).ConfigureAwait(false);
@@ -122,6 +130,16 @@ public static class DirectiveLogger
             if (est.Lo > 0) duration = ctx.ScaleDuration(est.Lo);
         }
 
+        // Tracked directives get a take-unique track id: `track.rect` updates carry it as their `id`, so the renderer
+        // links updates to the directive even when a `repeat` or `define` runs the same step several times.
+        var tracked = trackedRectExpr is not null && stmt.Verb is "redact" or "blur" or "highlight" or "spotlight";
+        string? trackId = null;
+        if (tracked)
+        {
+            trackId = NextTrackId(ctx, stepId);
+            args["trackId"] = JsonSerializer.SerializeToElement(trackId);
+        }
+
         var now = ctx.Clock.Now;
         ctx.Emit(new DirectiveEvent
         {
@@ -136,9 +154,9 @@ public static class DirectiveLogger
         });
 
         // Start 10 Hz rect tracker for tracked directives (spec 02 §5.7)
-        if (trackedRectExpr is not null && stmt.Verb is "redact" or "blur" or "highlight" or "spotlight")
+        if (tracked && trackedRectExpr is not null && trackId is not null)
         {
-            StartRectTracker(stmt, stepId, trackedRectExpr, duration, ctx);
+            StartRectTracker(stmt, stepId, trackId, trackedRectExpr, duration, ctx);
         }
 
         if (!isAsync && stmt.Spec.Blocks && duration is { } d && d > 0)
@@ -147,9 +165,24 @@ public static class DirectiveLogger
         }
     }
 
+    static readonly ConditionalWeakTable<RunnerExecutionContext, Dictionary<string, int>> TrackCounters = new();
+
+    /// <summary>The step id the first time a step is tracked, then <c>step#2</c>, <c>step#3</c>, …</summary>
+    static string NextTrackId(RunnerExecutionContext ctx, string stepId)
+    {
+        var counters = TrackCounters.GetOrCreateValue(ctx);
+        lock (counters)
+        {
+            var n = counters.GetValueOrDefault(stepId) + 1;
+            counters[stepId] = n;
+            return n == 1 ? stepId : string.Create(CultureInfo.InvariantCulture, $"{stepId}#{n}");
+        }
+    }
+
     static void StartRectTracker(
         BoundStatement stmt,
         string stepId,
+        string trackId,
         RectExpr rectExpr,
         double? durationSeconds,
         RunnerExecutionContext ctx)
@@ -170,8 +203,7 @@ public static class DirectiveLogger
         }
 
         var trackerCts = new CancellationTokenSource();
-        var fakeClock = ctx.Clock as FakeClock;
-        fakeClock?.RegisterConcurrentWorkers(1);
+        ctx.Clock.RegisterConcurrentWorkers(1);
 
         const double tickInterval = 0.10; // 10 Hz (spec 02 §5.7)
         var firstTick = startTime + tickInterval;
@@ -183,6 +215,7 @@ public static class DirectiveLogger
             {
                 var nextTick = firstTick;
                 var first = true;
+                var lost = false;
                 while (!trackerCts.Token.IsCancellationRequested && nextTick <= endTime + 1e-9)
                 {
                     if (first)
@@ -196,17 +229,42 @@ public static class DirectiveLogger
                     }
                     if (trackerCts.Token.IsCancellationRequested) break;
 
-                    var rctx = ctx.CreateResolveContext(stmt, stepId);
-                    var screenRect = await ctx.TargetResolver.ResolveRectAsync(rectExpr, rctx, trackerCts.Token).ConfigureAwait(false);
-                    var capRect = ctx.ToCaptureRect(screenRect);
-                    ctx.Emit(new TrackRectEvent
+                    PixelRect? capRect = null;
+                    try
                     {
-                        T = ctx.Clock.Now,
-                        Step = stepId,
-                        Src = RunnerExecutionContext.FormatSrc(stmt),
-                        Id = stepId,
-                        Rect = capRect.ToArray(),
-                    });
+                        var rctx = ctx.CreateResolveContext(stmt, stepId);
+                        var screenRect = await ctx.TargetResolver.ResolveRectAsync(rectExpr, rctx, trackerCts.Token).ConfigureAwait(false);
+                        capRect = ctx.ToCaptureRect(screenRect);
+                        lost = false;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // The element disappeared (closed, scrolled away, re-created): the renderer keeps the last
+                        // rect, so the region stays covered. Warn once per loss; never fail the run.
+                        if (!lost)
+                        {
+                            lost = true;
+                            ctx.Emit(new WarningEvent
+                            {
+                                T = ctx.Clock.Now,
+                                Step = stepId,
+                                Src = RunnerExecutionContext.FormatSrc(stmt),
+                                Code = TrackLostCode,
+                                Message = $"`{stmt.Verb}` lost its tracked element ({ex.Message}); keeping the last rect",
+                            });
+                        }
+                    }
+                    if (capRect is { } rect)
+                    {
+                        ctx.Emit(new TrackRectEvent
+                        {
+                            T = ctx.Clock.Now,
+                            Step = stepId,
+                            Src = RunnerExecutionContext.FormatSrc(stmt),
+                            Id = trackId,
+                            Rect = rect.ToArray(),
+                        });
+                    }
                     nextTick += tickInterval;
                 }
             }
@@ -216,7 +274,7 @@ public static class DirectiveLogger
             }
             finally
             {
-                fakeClock?.CompleteConcurrentWorker();
+                ctx.Clock.CompleteConcurrentWorker();
             }
         });
 

@@ -4,203 +4,143 @@ using Stagecraft.Render.Themes;
 namespace Stagecraft.Render.Cursor;
 
 /// <summary>
-/// Renders the vector cursor library (<c>arrow-modern</c>, <c>arrow-classic</c>, <c>arrow-mac</c>, <c>hand</c>,
-/// <c>grab</c>, <c>grabbing</c>, <c>ibeam</c>, <c>crosshair</c>, <c>dot</c>, <c>ring</c>, <c>spotlight</c>),
-/// motion trails, and click ripples onto an <see cref="SKCanvas"/> (spec 03 §4).
+/// Draws the vector cursor (spec 03 §4): the SVG art as a picture, rotated about its hotspot by the tilt, stretched
+/// along the velocity, squashed on press, with a soft drop shadow, an optional tapered trail and cheap motion blur;
+/// and the click ripples (accent rings, a second ring on double-click, a filled pulse and "R" badge on right-click).
 /// </summary>
 public static class CursorRenderer
 {
-    public static void DrawRipples(SKCanvas canvas, IReadOnlyList<ClickRippleState> ripples, RenderTheme theme, Func<double, double, SKPoint> toCanvasPoint)
-    {
-        ArgumentNullException.ThrowIfNull(canvas);
-        ArgumentNullException.ThrowIfNull(ripples);
-        ArgumentNullException.ThrowIfNull(theme);
-        ArgumentNullException.ThrowIfNull(toCanvasPoint);
+    /// <summary>Canvas px per art unit at size 1 on a 1080 p canvas.</summary>
+    public const float BaseScale = 1.45f;
 
-        var accent = RenderTheme.ParseColor(theme.Accent);
+    public sealed record Options(float PixelsPerUnit, RenderTheme Theme, bool HighContrast, bool MotionBlur, bool RightClickBadge);
 
-        foreach (var ripple in ripples)
-        {
-            var pt = toCanvasPoint(ripple.Position.X, ripple.Position.Y);
-            var alpha = (byte)Math.Clamp((int)((1.0 - ripple.Progress) * 210), 0, 255);
-            var radius = (float)(8.0 + ripple.Progress * 28.0);
-
-            if (string.Equals(ripple.Button, "right", StringComparison.OrdinalIgnoreCase))
-            {
-                using var fill = new SKPaint
-                {
-                    Color = accent.WithAlpha((byte)(alpha / 2)),
-                    IsAntialias = true,
-                    Style = SKPaintStyle.Fill,
-                };
-                canvas.DrawCircle(pt, radius * 0.85f, fill);
-            }
-
-            using var ringPaint = new SKPaint
-            {
-                Color = accent.WithAlpha(alpha),
-                IsAntialias = true,
-                Style = SKPaintStyle.Stroke,
-                StrokeWidth = 2.6f,
-            };
-            canvas.DrawCircle(pt, radius, ringPaint);
-
-            if (ripple.IsDoubleClick)
-            {
-                canvas.DrawCircle(pt, radius * 0.62f, ringPaint);
-            }
-        }
-    }
-
-    public static void DrawCursor(
-        SKCanvas canvas,
-        CursorSampleState state,
-        float cursorScale,
-        RenderTheme theme,
-        Func<double, double, SKPoint> toCanvasPoint)
+    public static void DrawCursor(SKCanvas canvas, CursorSampleState state, CursorArt art, SKPoint hotspot, Options o,
+        IReadOnlyList<SKPoint>? trail = null, SKPoint? previousHotspot = null)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentNullException.ThrowIfNull(state);
-        ArgumentNullException.ThrowIfNull(theme);
-        ArgumentNullException.ThrowIfNull(toCanvasPoint);
-
+        ArgumentNullException.ThrowIfNull(art);
+        ArgumentNullException.ThrowIfNull(o);
         if (state.Opacity <= 0.01) return;
+        var body = state.Config.Color is { } c ? o.Theme.ResolveColor(c) : o.Theme.ResolveColor(art.DefaultColor);
+        var picture = art.Picture(body, o.Theme, o.HighContrast);
+        var alpha = (float)state.Opacity;
 
-        var alpha = (byte)Math.Clamp((int)(state.Opacity * 255), 0, 255);
-        var accent = RenderTheme.ParseColor(theme.Accent, alpha);
+        if (trail is { Count: > 1 }) DrawTrail(canvas, hotspot, trail, o, alpha);
 
-        // Optional motion trail ghosts
-        for (var i = state.TrailPoints.Count - 1; i >= 0; i--)
+        if (o.MotionBlur && previousHotspot is { } prev && state.SpeedPxPerSec > 300)
         {
-            var tp = toCanvasPoint(state.TrailPoints[i].X, state.TrailPoints[i].Y);
-            var trailAlpha = (byte)Math.Clamp((int)(alpha * 0.22 * (1.0 - (double)i / (state.TrailPoints.Count + 1))), 0, 255);
-            DrawCursorGlyph(canvas, tp.X, tp.Y, state.Style, cursorScale * 0.92f, (float)state.TiltDegrees, 1f, 1f, trailAlpha, accent);
+            for (var i = 3; i >= 1; i--)
+            {
+                var f = i / 4f;
+                var ghost = new SKPoint(hotspot.X + (prev.X - hotspot.X) * f, hotspot.Y + (prev.Y - hotspot.Y) * f);
+                DrawArt(canvas, picture, art, ghost, state, o, alpha * 0.16f, shadow: false);
+            }
         }
-
-        var tip = toCanvasPoint(state.Position.X, state.Position.Y);
-        var scaleX = (float)(state.PressSquashScale * state.StretchAlongVelocity);
-        var scaleY = (float)(state.PressSquashScale / Math.Max(0.8, state.StretchAlongVelocity));
-
-        DrawCursorGlyph(canvas, tip.X, tip.Y, state.Style, cursorScale, (float)state.TiltDegrees, scaleX, scaleY, alpha, accent);
+        DrawArt(canvas, picture, art, hotspot, state, o, alpha, art.Shadow);
     }
 
-    static void DrawCursorGlyph(
-        SKCanvas canvas,
-        float x,
-        float y,
-        string style,
-        float scale,
-        float tiltDeg,
-        float scaleX,
-        float scaleY,
-        byte alpha,
-        SKColor accent)
+    static void DrawArt(SKCanvas canvas, SKPicture picture, CursorArt art, SKPoint hotspot, CursorSampleState s, Options o, float alpha, bool shadow)
     {
+        var scale = o.PixelsPerUnit;
+        var m = SKMatrix.CreateTranslation(hotspot.X, hotspot.Y);
+        if (art.Rotates && Math.Abs(s.TiltDegrees) > 0.01) m = m.PreConcat(SKMatrix.CreateRotationDegrees((float)s.TiltDegrees));
+        if (Math.Abs(s.StretchAlongVelocity - 1) > 1e-3 && s.SpeedPxPerSec > 1)
+        {
+            // Stretch along the direction of travel, squeeze across it (area preserved).
+            var angle = (float)(Math.Atan2(s.VelocityY, s.VelocityX) * 180 / Math.PI);
+            var k = (float)s.StretchAlongVelocity;
+            m = m.PreConcat(SKMatrix.CreateRotationDegrees(angle - (art.Rotates ? (float)s.TiltDegrees : 0)))
+                .PreConcat(SKMatrix.CreateScale(k, 1 / k))
+                .PreConcat(SKMatrix.CreateRotationDegrees(-angle + (art.Rotates ? (float)s.TiltDegrees : 0)));
+        }
+        var squash = (float)s.PressSquashScale;
+        m = m.PreConcat(SKMatrix.CreateScale(scale * squash, scale * squash)).PreConcat(SKMatrix.CreateTranslation(-art.Hotspot.X, -art.Hotspot.Y));
+
+        var bounds = m.MapRect(art.Bounds);
+        bounds.Inflate(8 * scale, 8 * scale);
+        using var layer = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Clamp(alpha * 255, 0, 255)) };
+        if (shadow)
+        {
+            layer.ImageFilter = SKImageFilter.CreateDropShadow(0, 1.6f * scale, 1.5f * scale, 1.5f * scale, new SKColor(0, 0, 0, 120));
+        }
+        canvas.SaveLayer(bounds, layer);
         canvas.Save();
-        // Pivot around the hotspot (x, y) so the click tip never moves (spec 03 §4.3)
-        canvas.Translate(x, y);
-        if (Math.Abs(tiltDeg) > 0.05f)
-        {
-            canvas.RotateDegrees(tiltDeg);
-        }
-        canvas.Scale(scale * scaleX, scale * scaleY);
-
-        var normStyle = style.ToLowerInvariant();
-        if (normStyle == "dot")
-        {
-            using var halo = new SKPaint { Color = accent.WithAlpha((byte)(alpha * 0.35f)), IsAntialias = true, Style = SKPaintStyle.Fill };
-            using var core = new SKPaint { Color = accent.WithAlpha(alpha), IsAntialias = true, Style = SKPaintStyle.Fill };
-            using var ring = new SKPaint { Color = SKColors.White.WithAlpha(alpha), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.8f };
-            canvas.DrawCircle(0, 0, 14f, halo);
-            canvas.DrawCircle(0, 0, 7f, core);
-            canvas.DrawCircle(0, 0, 7f, ring);
-            canvas.Restore();
-            return;
-        }
-
-        if (normStyle is "ring" or "spotlight")
-        {
-            var r = normStyle == "spotlight" ? 26f : 11f;
-            using var stroke = new SKPaint { Color = accent.WithAlpha(alpha), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.4f };
-            canvas.DrawCircle(0, 0, r, stroke);
-            canvas.Restore();
-            return;
-        }
-
-        if (normStyle == "ibeam")
-        {
-            using var beam = new SKPaint { Color = SKColors.White.WithAlpha(alpha), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2f };
-            canvas.DrawLine(0, -9f, 0, 9f, beam);
-            canvas.DrawLine(-4f, -9f, 4f, -9f, beam);
-            canvas.DrawLine(-4f, 9f, 4f, 9f, beam);
-            canvas.Restore();
-            return;
-        }
-
-        if (normStyle == "crosshair")
-        {
-            using var ch = new SKPaint { Color = SKColors.White.WithAlpha(alpha), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.8f };
-            canvas.DrawLine(-9f, 0, 9f, 0, ch);
-            canvas.DrawLine(0, -9f, 0, 9f, ch);
-            canvas.Restore();
-            return;
-        }
-
-        using var path = BuildCursorPath(normStyle);
-
-        // Soft drop shadow
-        using (var shadow = new SKPaint
-        {
-            Color = new SKColor(0, 0, 0, (byte)(alpha * 0.45f)),
-            IsAntialias = true,
-            Style = SKPaintStyle.Fill,
-            ImageFilter = SKImageFilter.CreateDropShadowOnly(1.5f, 2.5f, 3.0f, 3.0f, new SKColor(0, 0, 0, (byte)(alpha * 0.55f))),
-        })
-        {
-            canvas.DrawPath(path, shadow);
-        }
-
-        using (var fill = new SKPaint
-        {
-            Color = new SKColor(255, 255, 255, alpha),
-            IsAntialias = true,
-            Style = SKPaintStyle.Fill,
-        })
-        using (var outline = new SKPaint
-        {
-            Color = new SKColor(18, 18, 24, alpha),
-            IsAntialias = true,
-            Style = SKPaintStyle.Stroke,
-            StrokeWidth = 1.6f,
-            StrokeJoin = SKStrokeJoin.Round,
-        })
-        {
-            canvas.DrawPath(path, fill);
-            canvas.DrawPath(path, outline);
-        }
-
+        canvas.Concat(in m);
+        canvas.DrawPicture(picture);
+        canvas.Restore();
         canvas.Restore();
     }
 
-    static SKPath BuildCursorPath(string style)
+    /// <summary>A tapered ribbon through the last positions, fading towards the tail.</summary>
+    static void DrawTrail(SKCanvas canvas, SKPoint head, IReadOnlyList<SKPoint> trail, Options o, float alpha)
     {
-        var path = new SKPath();
-        if (style is "grab" or "grabbing" or "hand")
+        var accent = o.Theme.ResolveColor("accent");
+        var points = new List<SKPoint> { head };
+        points.AddRange(trail);
+        using var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round };
+        for (var i = 1; i < points.Count; i++)
         {
-            // Rounded hand/grab palm centered near hotspot
-            path.AddRoundRect(new SKRect(-5f, 0f, 11f, 16f), 4f, 4f);
-            return path;
+            var f = 1 - i / (float)points.Count;
+            paint.StrokeWidth = Math.Max(0.5f, 7 * o.PixelsPerUnit * f);
+            paint.Color = accent.WithAlpha((byte)(150 * alpha * f));
+            canvas.DrawLine(points[i - 1], points[i], paint);
         }
+    }
 
-        // Default arrow-modern / arrow-classic / arrow-mac with tip at (0, 0)
-        path.MoveTo(0f, 0f);
-        path.LineTo(0f, 17.5f);
-        path.LineTo(4.8f, 13.2f);
-        path.LineTo(8.2f, 20.0f);
-        path.LineTo(11.0f, 18.5f);
-        path.LineTo(7.6f, 11.7f);
-        path.LineTo(13.8f, 11.7f);
-        path.Close();
-        return path;
+    public static void DrawRipples(SKCanvas canvas, IReadOnlyList<ClickRippleState> ripples, Func<double, double, SKPoint> toCanvas, Options o)
+    {
+        ArgumentNullException.ThrowIfNull(canvas);
+        ArgumentNullException.ThrowIfNull(ripples);
+        ArgumentNullException.ThrowIfNull(toCanvas);
+        ArgumentNullException.ThrowIfNull(o);
+        var accent = o.Theme.ResolveColor("accent");
+        var u = o.PixelsPerUnit / BaseScale;
+        using var paint = new SKPaint { IsAntialias = true };
+        foreach (var r in ripples)
+        {
+            var at = toCanvas(r.Position.X, r.Position.Y);
+            var p = (float)r.Progress;
+            var fade = 1 - p;
+            var right = r.Button == "right";
+
+            // A soft filled pulse that shrinks away, then the expanding ring.
+            paint.Style = SKPaintStyle.Fill;
+            paint.Color = accent.WithAlpha((byte)((right ? 120 : 80) * fade));
+            canvas.DrawCircle(at, (right ? 26 : 18) * u * (0.55f + 0.45f * p), paint);
+
+            paint.Style = SKPaintStyle.Stroke;
+            // Accent ring between a white halo and a dark rim, so it reads on any background (even an accent button).
+            var radius = (8 + 40 * p) * u;
+            paint.StrokeWidth = (7.5f - 3.5f * p) * u;
+            paint.Color = SKColors.White.WithAlpha((byte)(190 * fade));
+            canvas.DrawCircle(at, radius, paint);
+            paint.StrokeWidth = (4.5f - 2.5f * p) * u;
+            paint.Color = accent.WithAlpha((byte)(245 * fade));
+            canvas.DrawCircle(at, radius, paint);
+            paint.StrokeWidth = 1.2f * u;
+            paint.Color = new SKColor(0, 0, 0, (byte)(90 * fade));
+            canvas.DrawCircle(at, radius + (3.8f - 1.8f * p) * u, paint);
+
+            if (r.IsDoubleClick)
+            {
+                var p2 = Math.Clamp(p * 1.35f - 0.25f, 0, 1);
+                paint.StrokeWidth = (4 - 2 * p2) * u;
+                paint.Color = accent.WithAlpha((byte)(220 * (1 - p2)));
+                canvas.DrawCircle(at, (6 + 22 * p2) * u, paint);
+            }
+
+            if (right && o.RightClickBadge)
+            {
+                var badge = new SKPoint(at.X + 22 * u, at.Y - 22 * u);
+                paint.Style = SKPaintStyle.Fill;
+                paint.Color = accent.WithAlpha((byte)(255 * Math.Min(1, fade * 2)));
+                canvas.DrawCircle(badge, 11 * u, paint);
+                using var font = Text.TextKit.Font(Text.FontRole.Ui, 700, 14 * u);
+                Text.TextKit.Draw(canvas, "R", badge.X, Text.TextKit.CenteredBaseline(font, badge.Y - 11 * u, 22 * u), font,
+                    SKColors.White.WithAlpha((byte)(255 * Math.Min(1, fade * 2))), SKTextAlign.Center);
+            }
+        }
     }
 }

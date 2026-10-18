@@ -8,9 +8,9 @@ using Stagecraft.Timeline.Queries;
 namespace Stagecraft.Render.Plain;
 
 /// <summary>
-/// Minimal burn-in renderer (<c>stagecraft render --plain</c>, spec 02 §10):
-/// composites a 2× vector arrow cursor at <see cref="TakeTimeline.CursorAt"/> and a red dot during active
-/// <c>pointer.down</c> states onto each raw take frame.
+/// Minimal burn-in renderer (<c>stagecraft render --plain</c>, spec 02 §10): a 2× vector arrow at
+/// <see cref="TakeTimeline.CursorAt"/> and a red dot while a button is down, on each raw frame. Frames are streamed
+/// (leased from the decoder) into one reused output buffer, so memory does not grow with the take.
 /// </summary>
 public static class PlainTakeRenderer
 {
@@ -20,7 +20,8 @@ public static class PlainTakeRenderer
         IVideoFrameSource source,
         IRenderVideoSink sink,
         string outputPath,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IProgress<Compositor.RenderProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(events);
@@ -28,23 +29,35 @@ public static class PlainTakeRenderer
         ArgumentNullException.ThrowIfNull(sink);
 
         var timeline = new TakeTimeline(events);
-        var clickIntervals = BuildClickIntervals(events, manifest.Duration);
+        var clicks = BuildClickIntervals(events, manifest.Duration);
         var fps = source.Fps > 0 ? source.Fps : (manifest.Video?.Fps ?? 60.0);
-        var totalFrames = source.FrameCount > 0
-            ? source.FrameCount
-            : Math.Max(1, (int)Math.Round(manifest.Duration * fps));
+        var totalFrames = source.FrameCount > 0 ? source.FrameCount : Math.Max(1, (int)Math.Round(manifest.Duration * fps));
 
         await sink.StartAsync(source.Width, source.Height, fps, outputPath, ct).ConfigureAwait(false);
-
-        for (var i = 0; i < totalFrames; i++)
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var output = new RawCanvasFrame(source.Width, source.Height, new byte[source.Width * source.Height * 4]);
+        var handle = GCHandle.Alloc(output.BgraPixels, GCHandleType.Pinned);
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            var t = i / fps;
-            var rawFrame = source.GetFrameAtIndex(i);
-            var cursor = timeline.CursorAt(t);
-            var isPressed = IsButtonDownAt(clickIntervals, t);
-            var rendered = RenderSinglePlainFrame(rawFrame, cursor, isPressed);
-            await sink.WriteFrameAsync(rendered, ct).ConfigureAwait(false);
+            var info = new SKImageInfo(source.Width, source.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var surface = SKSurface.Create(info, handle.AddrOfPinnedObject(), info.RowBytes)
+                                ?? throw new RenderException(RenderErrorKind.Settings, "Could not create the plain render surface");
+            for (var i = 0; i < totalFrames; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var t = i / fps;
+                using (var lease = source.Lease(i))
+                {
+                    DrawFrame(surface.Canvas, lease.Frame, timeline.CursorAt(t), IsDown(clicks, t));
+                }
+                surface.Flush();
+                await sink.WriteFrameAsync(output, ct).ConfigureAwait(false);
+                progress?.Report(new Compositor.RenderProgress(i + 1, totalFrames, (i + 1) / Math.Max(1e-6, clock.Elapsed.TotalSeconds)));
+            }
+        }
+        finally
+        {
+            handle.Free();
         }
 
         await sink.CompleteAsync(ct).ConfigureAwait(false);
@@ -54,53 +67,50 @@ public static class PlainTakeRenderer
     public static RawCanvasFrame RenderSinglePlainFrame(RawCanvasFrame rawFrame, FractionalPoint? cursor, bool isPressed)
     {
         ArgumentNullException.ThrowIfNull(rawFrame);
-        var info = new SKImageInfo(rawFrame.Width, rawFrame.Height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
-        using var surface = SKSurface.Create(info);
-        var canvas = surface.Canvas;
-
-        using (var bgBmp = new SKBitmap(info))
-        {
-            Marshal.Copy(rawFrame.BgraPixels, 0, bgBmp.GetPixels(), rawFrame.BgraPixels.Length);
-            canvas.DrawBitmap(bgBmp, 0, 0);
-        }
-
-        if (cursor is { } pos)
-        {
-            var cx = (float)pos.X;
-            var cy = (float)pos.Y;
-
-            if (isPressed)
-            {
-                using var dotFill = new SKPaint
-                {
-                    Color = new SKColor(239, 68, 68, 220), // red click indicator
-                    IsAntialias = true,
-                    Style = SKPaintStyle.Fill,
-                };
-                canvas.DrawCircle(cx, cy, 10f, dotFill);
-            }
-
-            DrawPlainArrow(canvas, cx, cy);
-        }
-
-        using var snapshot = surface.Snapshot();
-        var outBytes = new byte[rawFrame.Width * rawFrame.Height * 4];
-        var gc = GCHandle.Alloc(outBytes, GCHandleType.Pinned);
+        var output = new RawCanvasFrame(rawFrame.Width, rawFrame.Height, new byte[rawFrame.BgraPixels.Length]);
+        var handle = GCHandle.Alloc(output.BgraPixels, GCHandleType.Pinned);
         try
         {
-            snapshot.ReadPixels(info, gc.AddrOfPinnedObject(), rawFrame.Width * 4, 0, 0);
+            var info = new SKImageInfo(rawFrame.Width, rawFrame.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var surface = SKSurface.Create(info, handle.AddrOfPinnedObject(), info.RowBytes)!;
+            DrawFrame(surface.Canvas, rawFrame, cursor, isPressed);
+            surface.Flush();
         }
         finally
         {
-            gc.Free();
+            handle.Free();
+        }
+        return output;
+    }
+
+    static void DrawFrame(SKCanvas canvas, RawCanvasFrame raw, FractionalPoint? cursor, bool isPressed)
+    {
+        var handle = GCHandle.Alloc(raw.BgraPixels, GCHandleType.Pinned);
+        try
+        {
+            var info = new SKImageInfo(raw.Width, raw.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var pixmap = new SKPixmap(info, handle.AddrOfPinnedObject(), info.RowBytes);
+            using var image = SKImage.FromPixels(pixmap);
+            canvas.DrawImage(image, 0, 0);
+        }
+        finally
+        {
+            handle.Free();
         }
 
-        return new RawCanvasFrame(rawFrame.Width, rawFrame.Height, outBytes);
+        if (cursor is not { } pos) return;
+        var cx = (float)pos.X;
+        var cy = (float)pos.Y;
+        if (isPressed)
+        {
+            using var dot = new SKPaint { Color = new SKColor(239, 68, 68, 220), IsAntialias = true };
+            canvas.DrawCircle(cx, cy, 10f, dot);
+        }
+        DrawPlainArrow(canvas, cx, cy);
     }
 
     static void DrawPlainArrow(SKCanvas canvas, float x, float y)
     {
-        // 2x crisp vector arrow cursor with tip at (x, y)
         using var path = new SKPath();
         path.MoveTo(x, y);
         path.LineTo(x, y + 28f);
@@ -110,55 +120,45 @@ public static class PlainTakeRenderer
         path.LineTo(x + 12f, y + 19f);
         path.LineTo(x + 21f, y + 19f);
         path.Close();
-
-        using var fill = new SKPaint
-        {
-            Color = SKColors.White,
-            IsAntialias = true,
-            Style = SKPaintStyle.Fill,
-        };
+        using var fill = new SKPaint { Color = SKColors.White, IsAntialias = true };
         using var stroke = new SKPaint
         {
-            Color = new SKColor(20, 20, 24, 255),
+            Color = new SKColor(20, 20, 24),
             IsAntialias = true,
             Style = SKPaintStyle.Stroke,
             StrokeWidth = 2f,
             StrokeJoin = SKStrokeJoin.Round,
         };
-
         canvas.DrawPath(path, fill);
         canvas.DrawPath(path, stroke);
     }
 
-    static List<(double DownT, double UpT)> BuildClickIntervals(IReadOnlyList<TakeEvent> events, double fallbackEnd)
+    static List<(double Down, double Up)> BuildClickIntervals(IReadOnlyList<TakeEvent> events, double fallbackEnd)
     {
-        var intervals = new List<(double DownT, double UpT)>();
-        double? activeDown = null;
+        var intervals = new List<(double, double)>();
+        double? down = null;
         foreach (var e in events.OrderBy(x => x.T))
         {
-            if (e is PointerDownEvent down)
+            if (e is PointerDownEvent d) down ??= d.T;
+            else if (e is PointerUpEvent u && down is { } start)
             {
-                activeDown ??= down.T;
-            }
-            else if (e is PointerUpEvent up && activeDown is { } d)
-            {
-                // Keep click dot visible for at least 60 ms so quick clicks show clearly
-                intervals.Add((d, Math.Max(up.T, d + 0.060)));
-                activeDown = null;
+                intervals.Add((start, Math.Max(u.T, start + 0.060))); // keep quick clicks visible for 60 ms
+                down = null;
             }
         }
-        if (activeDown is { } unclosed)
-        {
-            intervals.Add((unclosed, Math.Max(fallbackEnd, unclosed + 0.060)));
-        }
+        if (down is { } open) intervals.Add((open, Math.Max(fallbackEnd, open + 0.060)));
         return intervals;
     }
 
-    static bool IsButtonDownAt(List<(double DownT, double UpT)> intervals, double t)
+    static bool IsDown(List<(double Down, double Up)> intervals, double t)
     {
-        foreach (var (downT, upT) in intervals)
+        int lo = 0, hi = intervals.Count - 1;
+        while (lo <= hi)
         {
-            if (t >= downT - 1e-6 && t <= upT + 1e-6) return true;
+            var mid = (lo + hi) >>> 1;
+            if (intervals[mid].Down - 1e-6 > t) hi = mid - 1;
+            else if (intervals[mid].Up + 1e-6 < t) lo = mid + 1;
+            else return true;
         }
         return false;
     }

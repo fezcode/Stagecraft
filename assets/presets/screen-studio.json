@@ -1,19 +1,11 @@
 {
   "name": "screen-studio",
+  "description": "Framed window on a soft gradient, rotating cursor with ripples, auto-zoom, keycast pills, fades",
   "theme": "midnight",
-  "backgroundKind": "studio",
-  "backgroundColorA": "#1e1b4b",
-  "backgroundColorB": "#0f172a",
-  "framePaddingPercent": 6.0,
-  "frameCornerRadius": 14.0,
-  "frameShadow": true,
-  "cursorStyle": "arrow-modern",
-  "cursorSize": 1.7,
-  "cursorTilt": "natural",
-  "cursorRipple": true,
-  "autoCursor": true,
-  "autoZoom": true,
-  "keycastStyle": "pill",
-  "defaultTransition": "fade",
-  "defaultTransitionDuration": 0.4
+  "background": { "kind": "studio", "colors": ["#4338ca", "#7c3aed", "#0f172a"], "angle": 135, "noise": 0.035 },
+  "frame": { "paddingPercent": 6, "radius": 14, "shadow": "soft", "border": true },
+  "cursor": { "style": "arrow-modern", "size": 1.0, "tilt": "on", "ripple": true, "autoCursor": true, "handOnHover": true },
+  "camera": { "autoZoom": true, "autoZoomScale": 1.6 },
+  "keycast": { "enabled": true, "style": "pill", "position": "bottom", "keyLabels": "words" },
+  "transition": { "name": "fade", "seconds": 0.4 }
 }

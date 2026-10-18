@@ -1,0 +1,11 @@
+{
+  "name": "minimal",
+  "description": "Full-bleed footage, classic arrow without tilt, no auto-zoom, minimal keycast, hard cuts",
+  "theme": "mono",
+  "background": { "kind": "solid", "colors": ["paper"] },
+  "frame": { "paddingPercent": 0, "radius": 0, "shadow": "none", "border": false },
+  "cursor": { "style": "arrow-classic", "size": 1.0, "tilt": "off", "ripple": true, "autoCursor": true, "handOnHover": false },
+  "camera": { "autoZoom": false },
+  "keycast": { "enabled": true, "style": "minimal", "position": "bottom" },
+  "transition": { "name": "cut", "seconds": 0 }
+}

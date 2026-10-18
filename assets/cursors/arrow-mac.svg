@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-hotspot="5,3" data-rotate="true" data-color="#111111">
+  <!-- macOS-style arrow: black body with a white rim. -->
+  <path d="M5 3 L5 24.2 L10.1 19.6 L13.5 27.4 Q13.9 28.3 14.8 27.9 L16.9 27 Q17.8 26.6 17.4 25.7 L14.1 18.1 L20.9 18.1 Z"
+        fill="currentColor" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+</svg>

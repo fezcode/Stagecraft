@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-hotspot="17,17" data-rotate="false" data-color="#ffffff">
+  <!-- Closed fist: holding something during a drag. -->
+  <g fill="none" stroke="#111318" stroke-width="3.2" stroke-linejoin="round">
+    <rect x="9.8" y="10.6" width="4.2" height="8" rx="2.1"/>
+    <rect x="13.9" y="9.4" width="4.2" height="9" rx="2.1"/>
+    <rect x="18" y="9.6" width="4.2" height="9" rx="2.1"/>
+    <rect x="22.1" y="11" width="3.8" height="7.6" rx="1.9"/>
+    <rect x="9.4" y="13.6" width="16.5" height="13.4" rx="5.4"/>
+  </g>
+  <g fill="currentColor" stroke="none">
+    <rect x="9.8" y="10.6" width="4.2" height="8" rx="2.1"/>
+    <rect x="13.9" y="9.4" width="4.2" height="9" rx="2.1"/>
+    <rect x="18" y="9.6" width="4.2" height="9" rx="2.1"/>
+    <rect x="22.1" y="11" width="3.8" height="7.6" rx="1.9"/>
+    <rect x="9.4" y="13.6" width="16.5" height="13.4" rx="5.4"/>
+  </g>
+  <g stroke="#111318" stroke-width="1.1" stroke-linecap="round" fill="none">
+    <line x1="13.95" y1="12.4" x2="13.95" y2="15.4"/>
+    <line x1="18.05" y1="12" x2="18.05" y2="15.4"/>
+    <line x1="22.15" y1="12.8" x2="22.15" y2="15.4"/>
+    <path d="M9.6 19.4 Q13 18.2 16.4 19.6"/>
+  </g>
+</svg>
