@@ -18,7 +18,8 @@ public class ShowcaseTests
     {
         var dir = Environment.GetEnvironmentVariable("STAGECRAFT_SHOWCASE_DIR");
         if (string.IsNullOrEmpty(dir)) return;
-        var take = SyntheticTake.Create(width: 1280, height: 800, fps: 30);
+        var size = (Environment.GetEnvironmentVariable("STAGECRAFT_SHOWCASE_SIZE") ?? "1280x800x30").Split('x').Select(s => int.Parse(s, CultureInfo.InvariantCulture)).ToArray();
+        var take = SyntheticTake.Create(width: size[0], height: size[1], fps: size[2]);
         var times = (Environment.GetEnvironmentVariable("STAGECRAFT_SHOWCASE_TIMES") ?? "1.0,2.4,3.6,5.2,6.4,7.1,8.0,9.5,11,12.5")
             .Split(',').Select(s => double.Parse(s, CultureInfo.InvariantCulture)).ToList();
         foreach (var preset in (Environment.GetEnvironmentVariable("STAGECRAFT_SHOWCASE_PRESETS") ?? "screen-studio,minimal,presentation,cinematic,docs-gif").Split(','))

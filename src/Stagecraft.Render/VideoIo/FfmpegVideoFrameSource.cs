@@ -37,7 +37,7 @@ public sealed partial class FfmpegVideoFrameSource : IVideoFrameSource
     {
     }
 
-    /// <param name="ringFrames">Buffers kept in the ring; 0 picks a size from a ~400 MB budget (8–64 frames).</param>
+    /// <param name="ringFrames">Buffers kept in the ring; 0 picks a size from a ~300 MB budget (8–64 frames).</param>
     public FfmpegVideoFrameSource(string ffmpegExePath, string videoFilePath, int width, int height, double fps, int expectedFrames, int ringFrames)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegExePath);
@@ -51,7 +51,7 @@ public sealed partial class FfmpegVideoFrameSource : IVideoFrameSource
         Height = height;
         Fps = fps > 0 ? fps : 60;
         frameBytes = width * height * 4;
-        capacity = ringFrames > 0 ? ringFrames : (int)Math.Clamp(400L * 1024 * 1024 / frameBytes, 8, 64);
+        capacity = ringFrames > 0 ? ringFrames : (int)Math.Clamp(300L * 1024 * 1024 / frameBytes, 8, 64);
         forwardLimit = Math.Max(8, (int)Math.Ceiling(Fps * 1.5));
         FrameCount = expectedFrames > 0 ? expectedFrames : ProbeFrameCount();
 
