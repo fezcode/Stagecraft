@@ -40,12 +40,21 @@ stagecraft fmt demo.stage                          # canonical formatting (keeps
 stagecraft plan demo.stage                         # the timed plan: scenes, statements, estimated times
 stagecraft dry-run demo.stage --highlight --yes    # verify targets and conditions without input
 stagecraft rehearse demo.stage --speed 2 --yes     # drive the target app without recording
-stagecraft run demo.stage --yes                    # record raw take (raw.mp4 + events.jsonl + take.json)
+stagecraft run demo.stage --yes                    # record raw take (raw.mkv + events.jsonl + take.json)
 stagecraft takes                                   # list recorded takes
 stagecraft pick --target "clockt"                  # inspect UI Automation elements and save markers
-stagecraft render takes/latest --preset screen-studio -o out/demo.mp4
-stagecraft slides demo.stage --format png -o out/slides
+stagecraft render takes/<take> --preset screen-studio --out out/demo.mp4
+stagecraft slides demo.stage --png --out out/slides
 ```
+
+## Studio
+
+`Stagecraft.Studio.exe [<project folder>]` is the desktop app: start a project from a template, edit the script
+with live problems and quick fixes, follow the timeline (estimated from the script, or timed from a take), preview
+take frames, then dry-run, rehearse or record and render from a queue. It never drives input itself: runs go
+through `stagecraft … --ipc` ([protocol](docs/ipc-protocol.md)), so the panic key (Ctrl+Alt+Pause) and the
+window-only capture behave exactly as on the command line. Before the mouse moves it asks, and it minimizes itself
+while a run is in progress. FFmpeg 6 or newer is needed for recording, rendering and previews.
 
 ## Build
 
