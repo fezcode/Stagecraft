@@ -113,11 +113,14 @@ public sealed partial class FfmpegLocator
     {
         var exePath = FindExecutable(explicitPath);
 
-        var (exitCode, stdout, stderr) = probe.RunProcess(exePath, "-version");
+        // Generous: an msys2 build can take over 5 s to load its DLLs on a cold start.
+        var (exitCode, stdout, stderr) = probe.RunProcess(exePath, "-version", 30_000);
         var versionText = string.IsNullOrWhiteSpace(stdout) ? stderr : stdout;
         if (exitCode != 0 || string.IsNullOrWhiteSpace(versionText))
         {
-            throw new RunnerException("STG2401", $"Failed to query FFmpeg version from '{exePath}'.");
+            var reason = stderr.Trim().Split('\n').FirstOrDefault(l => l.Trim().Length > 0)?.Trim();
+            throw new RunnerException("STG2401",
+                $"Failed to query FFmpeg version from '{exePath}'" + (reason is { Length: > 0 } ? $": {reason}" : $" (exit code {exitCode})."));
         }
 
         var firstLine = versionText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? versionText;

@@ -10,6 +10,8 @@ public class FfmpegEncoderTests
         public Dictionary<string, string> Env { get; } = new(StringComparer.OrdinalIgnoreCase);
         public string? ConfigFfmpegPath { get; set; }
         public string VersionOutput { get; set; } = "ffmpeg version 6.1.1-full_build Copyright (c) 2000-2023 the FFmpeg developers";
+        public (int ExitCode, string Stderr)? VersionFailure { get; set; }
+        public int? VersionTimeoutMs { get; private set; }
 
         /// <summary>Encoders whose 1-frame test encode succeeds (with yuv420p).</summary>
         public HashSet<string> WorkingEncoders { get; } = new(["libx264", "h264_nvenc"], StringComparer.OrdinalIgnoreCase);
@@ -30,7 +32,8 @@ public class FfmpegEncoderTests
             Invocations.Add(arguments);
             if (arguments.Contains("-version", StringComparison.Ordinal))
             {
-                return (0, VersionOutput, "");
+                VersionTimeoutMs = timeoutMs;
+                return VersionFailure is { } f ? (f.ExitCode, "", f.Stderr) : (0, VersionOutput, "");
             }
             if (arguments.Contains("-f null", StringComparison.Ordinal))
             {
@@ -90,6 +93,21 @@ public class FfmpegEncoderTests
 
         Assert.Equal("STG2401", ex.Code);
         Assert.Contains("settings.json", ex.Message);
+    }
+
+    [Fact]
+    public void Version_check_allows_a_slow_cold_start_and_reports_why_it_failed()
+    {
+        // An msys2 FFmpeg can take over 5 s to load its DLLs the first time.
+        var backend = BackendWith();
+        new FfmpegLocator(backend).Locate(@"C:\bin\ffmpeg.exe");
+        Assert.True(backend.VersionTimeoutMs >= 30_000, $"timeout was {backend.VersionTimeoutMs} ms");
+
+        var failing = BackendWith();
+        failing.VersionFailure = (-1, "FFmpeg timed out after 30000 ms");
+        var ex = Assert.Throws<RunnerException>(() => new FfmpegLocator(failing).Locate(@"C:\bin\ffmpeg.exe"));
+        Assert.Equal("STG2401", ex.Code);
+        Assert.Contains("timed out after 30000 ms", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
