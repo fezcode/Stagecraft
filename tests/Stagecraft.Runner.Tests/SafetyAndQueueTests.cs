@@ -100,6 +100,28 @@ public class SafetyAndQueueTests
     }
 
     [Fact]
+    public void SafetyMonitor_does_not_add_up_tremor_before_t0()
+    {
+        // Before recording starts the take clock reads 0, but the jitter window must still expire.
+        var clock = new FakeClock();
+        var raw = new FakeInputDriver(clock);
+        var tracker = new InputStateTracker(raw);
+        using var safety = new SafetyMonitor(clock, tracker) { Policy = InterferencePolicy.Abort };
+
+        for (var i = 0; i < 10; i++)
+        {
+            safety.ReportPhysicalMouseMove(new PixelPoint(100 + i, 100)); // 1 px every 200 ms
+            clock.Advance(0.2);
+        }
+        Assert.False(safety.CancellationToken.IsCancellationRequested);
+
+        safety.ReportPhysicalMouseMove(new PixelPoint(100, 100));
+        clock.Advance(0.02);
+        safety.ReportPhysicalMouseMove(new PixelPoint(140, 100)); // a real move before t0 still counts
+        Assert.True(safety.CancellationToken.IsCancellationRequested);
+    }
+
+    [Fact]
     public async Task SafetyMonitor_pause_policy_waits_for_resume_callback()
     {
         var clock = new FakeClock();

@@ -70,13 +70,16 @@ public sealed class SafetyMonitor(ITakeClock clock, InputStateTracker tracker) :
     public void ReportPhysicalMouseMove(PixelPoint physicalPoint)
     {
         var now = clock.Now;
+        // The jitter window runs on the monotonic clock: take time stands at 0 until t0, and a window measured on it
+        // would never expire, adding up tremor across the whole launch.
+        var elapsed = clock.Elapsed;
         lock (sync)
         {
             if (cts.IsCancellationRequested) return;
-            if (anchorMousePoint is null || (now - anchorMouseTime) > 0.100)
+            if (anchorMousePoint is null || (elapsed - anchorMouseTime) > 0.100)
             {
                 anchorMousePoint = physicalPoint;
-                anchorMouseTime = now;
+                anchorMouseTime = elapsed;
                 return;
             }
 
