@@ -1,10 +1,7 @@
 using System.Text.RegularExpressions;
-using Stagecraft.Lang.Checking;
 using Stagecraft.Lang.Diagnostics;
 using Stagecraft.Lang.Semantics;
-using Stagecraft.Lang.Syntax;
 using Stagecraft.Runner.Abstractions;
-using Stagecraft.Runner.Execution;
 using Stagecraft.Runner.Fakes;
 
 namespace Stagecraft.Runner.Resolution;
@@ -15,30 +12,33 @@ public sealed record SelectorMatchOutcome(
     string? ErrorMessage);
 
 /// <summary>
-/// Evaluates <see cref="Selector"/> trees against a <see cref="UiaElementNode"/> root, applying built-in role mappings,
-/// per-target <c>role</c> and <c>part</c> overrides, offscreen filtering, 1-based <c>#n</c> indexing, ambiguity
-/// checks (<c>STG2102</c>), and Levenshtein + prefix suggestions (<c>STG2101</c>) (spec 01 §5, spec 02 §5.2).
+/// Evaluates <see cref="Selector"/> trees by querying an <see cref="IUiaBackend"/>: exact properties become
+/// UI Automation conditions, regex names are matched client-side, and built-in role mappings, per-target
+/// <c>role</c>/<c>part</c> overrides, offscreen filtering, 1-based <c>#n</c> indexing and ambiguity checks
+/// (<c>STG2102</c>) are applied to the results (spec 01 §5, spec 02 §5.2). Suggestions for <c>STG2101</c> are
+/// computed only by <see cref="DescribeNotFound"/>, once, when resolution finally gives up.
 /// </summary>
 public static class SelectorMatcher
 {
     public static SelectorMatchOutcome TryMatch(
         Selector selector,
-        UiaElementNode root,
+        IUiaBackend uia,
+        IReadOnlyList<UiaElementNode> roots,
         ResolveContext context)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(uia);
+        ArgumentNullException.ThrowIfNull(roots);
         ArgumentNullException.ThrowIfNull(context);
 
-        var matches = EvaluateSelector(selector, [root], directChildrenOnly: false, context, out var hadExplicitIndex);
+        var matches = Evaluate(selector, uia, roots, isTopLevel: true, directChildrenOnly: false, context, out var hadExplicitIndex);
         if (matches.Count == 1)
         {
             return new SelectorMatchOutcome(matches[0], null, null);
         }
 
         var selectorText = FakeTargetResolver.DescribeTarget(new SelectorTarget(selector));
-        var winName = context.TargetWindowName ?? root.Name;
-
+        var winName = WindowName(roots, context);
         if (matches.Count > 1 && !hadExplicitIndex)
         {
             var rects = string.Join(", ", matches.Take(5).Select(m =>
@@ -49,12 +49,23 @@ public static class SelectorMatcher
                 $"{selectorText} matched {matches.Count} elements in window \"{winName}\" (use #1..#{matches.Count} to disambiguate): {rects}");
         }
 
-        var suggestionSuffix = BuildSuggestionSuffix(selector, root, context.Interpolate);
-        return new SelectorMatchOutcome(
-            null,
-            "STG2101",
-            $"{selectorText} not found in window \"{winName}\" after {context.TimeoutSeconds:0.0}s{suggestionSuffix}");
+        return new SelectorMatchOutcome(null, "STG2101", $"{selectorText} not found in window \"{winName}\"");
     }
+
+    /// <summary>The final <c>STG2101</c> message, with the closest names found in the window (one broad query).</summary>
+    public static string DescribeNotFound(Selector selector, IUiaBackend uia, IReadOnlyList<UiaElementNode> roots, ResolveContext context)
+    {
+        ArgumentNullException.ThrowIfNull(selector);
+        ArgumentNullException.ThrowIfNull(uia);
+        ArgumentNullException.ThrowIfNull(roots);
+        ArgumentNullException.ThrowIfNull(context);
+        var selectorText = FakeTargetResolver.DescribeTarget(new SelectorTarget(selector));
+        var suffix = BuildSuggestionSuffix(selector, uia, roots, context.Interpolate);
+        return $"{selectorText} not found in window \"{WindowName(roots, context)}\" after {context.TimeoutSeconds:0.0}s{suffix}";
+    }
+
+    static string WindowName(IReadOnlyList<UiaElementNode> roots, ResolveContext context) =>
+        context.TargetWindowName ?? (roots.Count > 0 ? roots[0].Name : "app");
 
     public static string? GetLeafRoleKind(TargetExpr expr) => expr switch
     {
@@ -66,11 +77,13 @@ public static class SelectorMatcher
     };
 
     public static UiaElementNode? TryMatchPart(
+        IUiaBackend uia,
         UiaElementNode parentNode,
         string roleKind,
         string partName,
         ResolveContext context)
     {
+        ArgumentNullException.ThrowIfNull(uia);
         ArgumentNullException.ThrowIfNull(parentNode);
         ArgumentNullException.ThrowIfNull(context);
 
@@ -83,16 +96,17 @@ public static class SelectorMatcher
             string.Equals(p.Role, roleKind, StringComparison.Ordinal)
             && (string.Equals(p.Part, partName, StringComparison.Ordinal)
                 || string.Equals(p.Part, canonicalPart, StringComparison.Ordinal)));
-
         if (partDecl is null) return null;
 
-        var matches = EvaluateSelector(partDecl.Selector, [parentNode], directChildrenOnly: false, context, out _);
-        return matches.FirstOrDefault();
+        return Evaluate(partDecl.Selector, uia, [parentNode], isTopLevel: false, directChildrenOnly: false, context, out _)
+            .FirstOrDefault();
     }
 
-    static List<UiaElementNode> EvaluateSelector(
+    static List<UiaElementNode> Evaluate(
         Selector selector,
-        IReadOnlyList<UiaElementNode> scopeRoots,
+        IUiaBackend uia,
+        IReadOnlyList<UiaElementNode> scopes,
+        bool isTopLevel,
         bool directChildrenOnly,
         ResolveContext context,
         out bool hadExplicitIndex)
@@ -101,30 +115,38 @@ public static class SelectorMatcher
         {
             case ChainSelector chain:
             {
-                var ancestors = EvaluateSelector(chain.Ancestor, scopeRoots, directChildrenOnly, context, out _);
+                var ancestors = Evaluate(chain.Ancestor, uia, scopes, isTopLevel, directChildrenOnly, context, out _);
                 if (ancestors.Count == 0)
                 {
                     hadExplicitIndex = false;
                     return [];
                 }
-                return EvaluateSelector(chain.Descendant, ancestors, chain.DirectChild, context, out hadExplicitIndex);
+                return Evaluate(chain.Descendant, uia, ancestors, isTopLevel: false, chain.DirectChild, context, out hadExplicitIndex);
             }
             case SimpleSelector simple:
             {
-                var expanded = ExpandRoleOverride(simple, context.TargetDeclaration);
-                if (expanded is not SimpleSelector expandedSimple)
+                var expanded = RoleOverrides.Expand(simple, context.TargetDeclaration);
+                if (expanded is not SimpleSelector sel)
                 {
-                    return EvaluateSelector(expanded, scopeRoots, directChildrenOnly, context, out hadExplicitIndex);
+                    return Evaluate(expanded, uia, scopes, isTopLevel, directChildrenOnly, context, out hadExplicitIndex);
                 }
 
-                var includeOffscreen = expandedSimple.Index.HasValue;
+                var includeOffscreen = sel.Index.HasValue;
                 hadExplicitIndex = includeOffscreen;
-                var candidates = CollectScopeCandidates(scopeRoots, directChildrenOnly, includeRootWhenSelfWindow: expandedSimple.Kind == "window");
-                var matched = candidates
-                    .Where(node => MatchesSimple(node, expandedSimple, context.Interpolate, includeOffscreen))
-                    .ToList();
+                var query = BuildQuery(sel, context.Interpolate);
+                var matched = new List<UiaElementNode>();
+                foreach (var scope in scopes)
+                {
+                    // `window:"x"` may be the searched top-level window itself.
+                    if (isTopLevel && sel.Kind == "window" && query.Matches(scope) && MatchesSimple(scope, sel, context.Interpolate, includeOffscreen))
+                    {
+                        matched.Add(scope);
+                    }
+                    matched.AddRange(uia.FindAll(scope, directChildrenOnly, query)
+                        .Where(node => MatchesSimple(node, sel, context.Interpolate, includeOffscreen)));
+                }
 
-                if (expandedSimple.Index is { } idx)
+                if (sel.Index is { } idx)
                 {
                     return idx >= 1 && idx <= matched.Count ? [matched[idx - 1]] : [];
                 }
@@ -136,91 +158,34 @@ public static class SelectorMatcher
         }
     }
 
-    static Selector ExpandRoleOverride(SimpleSelector simple, TargetDecl? targetDecl)
+    /// <summary>The exact parts of a selector that UI Automation can filter on; regex parts are left to the client.</summary>
+    public static UiaQuery BuildQuery(SimpleSelector sel, Func<string, string?> interpolate)
     {
-        if (targetDecl is null || !targetDecl.Roles.TryGetValue(simple.Kind, out var template))
+        ArgumentNullException.ThrowIfNull(sel);
+        ArgumentNullException.ThrowIfNull(interpolate);
+        IReadOnlyList<string>? types = null;
+        if (!string.Equals(sel.Kind, "ui", StringComparison.Ordinal)
+            && SelectorVocabulary.RoleControlTypes.TryGetValue(sel.Kind, out var roleTypes))
         {
-            return simple;
+            types = roleTypes;
+        }
+        if (sel.Attributes.TryGetValue("type", out var typeMatch) && typeMatch is ExactName exactType)
+        {
+            types = [exactType.Text.Render(interpolate).Trim()];
         }
 
-        var nameArg = simple.Name switch
-        {
-            ExactName ex => ex.Text.Display,
-            RegexName rx => rx.Pattern,
-            _ => null,
-        };
-
-        var substituted = SubstituteParameter(template, nameArg);
-        if (simple.Index.HasValue && substituted is SimpleSelector subSimple && !subSimple.Index.HasValue)
-        {
-            return subSimple with { Index = simple.Index };
-        }
-        return substituted;
+        var name = Exact(sel.Name, interpolate)
+                   ?? (sel.Attributes.TryGetValue("name", out var nm) ? Exact(nm, interpolate) : null);
+        return new UiaQuery(
+            types,
+            name,
+            sel.Attributes.TryGetValue("id", out var id) ? Exact(id, interpolate) : null,
+            sel.Attributes.TryGetValue("class", out var cls) ? Exact(cls, interpolate) : null,
+            sel.Attributes.TryGetValue("help", out var help) ? Exact(help, interpolate) : null);
     }
 
-    static Selector SubstituteParameter(Selector template, string? nameArg)
-    {
-        switch (template)
-        {
-            case SimpleSelector s:
-            {
-                var newName = SubstituteNameMatch(s.Name, nameArg);
-                var newAttrs = new Dictionary<string, NameMatch>(StringComparer.Ordinal);
-                foreach (var (k, v) in s.Attributes)
-                {
-                    if (SubstituteNameMatch(v, nameArg) is { } subVal)
-                    {
-                        newAttrs[k] = subVal;
-                    }
-                }
-                return new SimpleSelector(s.Kind, newName, newAttrs, s.Index);
-            }
-            case ChainSelector c:
-                return new ChainSelector(
-                    SubstituteParameter(c.Ancestor, nameArg),
-                    c.DirectChild,
-                    SubstituteParameter(c.Descendant, nameArg));
-            default:
-                return template;
-        }
-    }
-
-    static NameMatch? SubstituteNameMatch(NameMatch? match, string? nameArg)
-    {
-        if (match is null || nameArg is null) return match;
-        return match switch
-        {
-            ParameterName => new ExactName(StringLiteral.Constant(nameArg)),
-            ExactName ex => new ExactName(ex.Text.Substitute(p => p == "name" ? StringLiteral.Constant(nameArg) : null)),
-            RegexName rx when rx.Pattern.Contains("{name}", StringComparison.Ordinal) =>
-                new RegexName(rx.Pattern.Replace("{name}", Regex.Escape(nameArg), StringComparison.Ordinal)),
-            _ => match,
-        };
-    }
-
-    static List<UiaElementNode> CollectScopeCandidates(
-        IReadOnlyList<UiaElementNode> scopeRoots,
-        bool directChildrenOnly,
-        bool includeRootWhenSelfWindow)
-    {
-        var list = new List<UiaElementNode>();
-        foreach (var root in scopeRoots)
-        {
-            if (includeRootWhenSelfWindow)
-            {
-                list.Add(root);
-            }
-            if (directChildrenOnly)
-            {
-                list.AddRange(root.ChildNodes);
-            }
-            else
-            {
-                list.AddRange(root.EnumerateDescendants());
-            }
-        }
-        return list;
-    }
+    static string? Exact(NameMatch? match, Func<string, string?> interpolate) =>
+        match is ExactName ex ? ex.Text.Render(interpolate).Trim() : null;
 
     static bool MatchesSimple(UiaElementNode node, SimpleSelector sel, Func<string, string?> interpolate, bool includeOffscreen)
     {
@@ -231,12 +196,10 @@ public static class SelectorMatcher
 
         // 1. Role control-type constraint (when Kind != "ui")
         if (!string.Equals(sel.Kind, "ui", StringComparison.Ordinal)
-            && SelectorVocabulary.RoleControlTypes.TryGetValue(sel.Kind, out var allowedTypes))
+            && SelectorVocabulary.RoleControlTypes.TryGetValue(sel.Kind, out var allowedTypes)
+            && !allowedTypes.Any(t => string.Equals(t, node.ControlType, StringComparison.OrdinalIgnoreCase)))
         {
-            if (!allowedTypes.Any(t => string.Equals(t, node.ControlType, StringComparison.OrdinalIgnoreCase)))
-            {
-                return false;
-            }
+            return false;
         }
 
         // 2. Primary name match (`ui:"Name"` or `button:~"^Save"`)
@@ -257,8 +220,7 @@ public static class SelectorMatcher
                 "help" => node.HelpText ?? "",
                 _ => "",
             };
-            var caseInsensitive = attr == "type";
-            if (!MatchesField(actual, match, interpolate, caseInsensitive))
+            if (!MatchesField(actual, match, interpolate, ignoreCase: attr == "type"))
             {
                 return false;
             }
@@ -286,17 +248,17 @@ public static class SelectorMatcher
         }
     }
 
-    static string BuildSuggestionSuffix(Selector selector, UiaElementNode root, Func<string, string?> interpolate)
+    static string BuildSuggestionSuffix(Selector selector, IUiaBackend uia, IReadOnlyList<UiaElementNode> roots, Func<string, string?> interpolate)
     {
         var searchedName = ExtractSearchedName(selector, interpolate);
-        if (string.IsNullOrWhiteSpace(searchedName)) return "";
+        if (string.IsNullOrWhiteSpace(searchedName) || roots.Count == 0) return "";
 
-        var namedElements = root.EnumerateDescendants()
+        // One broad query over the main window only (popups rarely hold the intended name).
+        var namedElements = uia.FindAll(roots[0], childrenOnly: false, UiaQuery.Any)
             .Where(e => !string.IsNullOrWhiteSpace(e.Name))
             .Select(e => (Name: e.Name.Trim(), e.ControlType))
             .DistinctBy(e => (e.Name, e.ControlType))
             .ToList();
-
         if (namedElements.Count == 0) return "";
 
         var ranked = namedElements

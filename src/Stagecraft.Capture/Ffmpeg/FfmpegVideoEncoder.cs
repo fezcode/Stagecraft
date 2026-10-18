@@ -24,7 +24,7 @@ public sealed class FfmpegVideoEncoder(
     public Task StartAsync(int width, int height, double fps, string outputPath, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(ffmpegInfo);
-        var choice = FfmpegEncoderSelector.Select(requestedEncoderMode, ffmpegInfo.AvailableEncoders, width, height, fps, outputPath);
+        var choice = FfmpegEncoderSelector.Select(requestedEncoderMode, ffmpegInfo, width, height, fps, outputPath);
         EncoderName = choice.EncoderName;
         PixelFormat = choice.PixelFormat;
 

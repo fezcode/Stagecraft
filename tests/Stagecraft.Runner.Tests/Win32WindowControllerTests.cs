@@ -306,10 +306,33 @@ public class Win32WindowControllerTests
         await controller.LaunchOrAttachAsync(script.Targets[1], _ => null);
 
         await controller.CloseAsync("launchedApp", force: false);
-        await controller.CloseAsync("attachedApp", force: false);
 
         Assert.Contains("kill_tree:700", interop.Calls);
         Assert.DoesNotContain("kill_tree:800", interop.Calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Closing_an_attached_window_is_refused_and_touches_nothing(bool force)
+    {
+        var script = ParseScript("""
+            target "attachedApp" {
+              attach
+              window title = "App 2"
+            }
+            """);
+        var clock = new FakeClock();
+        clock.Start();
+        var interop = new FakeWindowInterop();
+        interop.Windows.Add(new TopLevelWindowRecord(0x702, "App 2", "Win", "app2.exe", "app2.exe", null, 800, new PixelRect(0, 0, 800, 600), 96));
+        var controller = new Win32WindowController(interop, clock);
+        await controller.LaunchOrAttachAsync(script.Targets[0], _ => null);
+
+        var ex = await Assert.ThrowsAsync<RunnerException>(() => controller.CloseAsync("attachedApp", force));
+
+        Assert.Equal("STG2207", ex.Code);
+        Assert.DoesNotContain(interop.Calls, c => c.StartsWith("wm_close", StringComparison.Ordinal) || c.StartsWith("kill_tree", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Stagecraft.Lang.Checking;
 using Stagecraft.Lang.Planning;
-using Stagecraft.Lang.Semantics;
+using Stagecraft.Lang.Text;
 using Stagecraft.Runner.Abstractions;
 using Stagecraft.Runner.Safety;
 using Stagecraft.Timeline;
@@ -11,6 +11,13 @@ using Stagecraft.Timeline.Events;
 using Stagecraft.Timeline.Serialization;
 
 namespace Stagecraft.Runner.Execution;
+
+/// <summary>The stages of a run, reported to <see cref="RunOptions.OnPhase"/> (the IPC <c>phase</c> message).</summary>
+public static class RunPhases
+{
+    public const string Launching = "launching", Ready = "ready", Preflight = "preflight", Recording = "recording",
+        Running = "running", Stopping = "stopping";
+}
 
 public sealed record RunOptions
 {
@@ -25,6 +32,21 @@ public sealed record RunOptions
     public bool WriteTakeFiles { get; init; } = true;
     public Func<string, WindowStateInfo?, ICaptureSource>? CaptureFactory { get; init; }
     public Func<string, bool>? ConfirmPreflight { get; init; }
+
+    /// <summary>
+    /// Connects the run's <see cref="SafetyMonitor"/> to the real world (panic hotkey, low-level input hooks, Ctrl+C,
+    /// a pause prompt). Called before targets start; the returned handle is disposed when the run ends.
+    /// </summary>
+    public Func<SafetyMonitor, IDisposable>? AttachSafety { get; init; }
+
+    /// <summary>Every event as it happens, including those before t0 that never reach events.jsonl.</summary>
+    public Action<TakeEvent>? OnEvent { get; init; }
+
+    /// <summary>Called as the run enters each of the <see cref="RunPhases"/>.</summary>
+    public Action<string>? OnPhase { get; init; }
+
+    /// <summary>Called once the take folder is known (before anything starts).</summary>
+    public Action<string>? OnTakeDirectory { get; init; }
 }
 
 public sealed record RunResult(
@@ -33,12 +55,16 @@ public sealed record RunResult(
     TakeManifest Manifest,
     IReadOnlyList<TakeEvent> Events,
     IReadOnlyList<ResolvedTargetRecord> ResolvedTargets,
-    string? FailureMessage = null);
+    string? FailureMessage = null,
+    string? FailureCode = null,
+    SourceSpan? FailureSpan = null);
 
 /// <summary>
 /// Coordinates a complete script run or rehearsal: target startup/ready-wait, capture &amp; clock t0,
 /// scheduler execution, guaranteed safety cleanup, and writing <c>take.json</c>, <c>events.jsonl</c>,
 /// <c>resolved.json</c>, <c>script.stage</c> and <c>run.log</c> (spec 02 §3, §4, §6).
+/// Events before t0 (launch, placement, ready-wait, preflight) are kept in run.log only; events.jsonl always
+/// starts with <c>take.begin</c> at t = 0, even when the run fails before recording starts.
 /// </summary>
 public sealed class RunOrchestrator(
     ITakeClock clock,
@@ -61,9 +87,9 @@ public sealed class RunOrchestrator(
         var nowUtc = DateTime.UtcNow;
         var outRoot = options.OutputRoot
                       ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(script.Path)) ?? ".", "takes");
-        var folderName = TakeFolderNaming.FormatFolderName(nowUtc, script.Path, options.Label);
-        var takeDir = Path.GetFullPath(Path.Combine(outRoot, folderName));
+        var takeDir = Path.GetFullPath(Path.Combine(outRoot, TakeFolderNaming.FormatFolderName(nowUtc, script.Path, options.Label)));
         var runId = Guid.NewGuid().ToString("N")[..8];
+        options.OnTakeDirectory?.Invoke(takeDir);
 
         if (options.WriteTakeFiles)
         {
@@ -71,12 +97,8 @@ public sealed class RunOrchestrator(
             await File.WriteAllTextAsync(Path.Combine(takeDir, "script.stage"), rawScriptText, Utf8NoBom, ct).ConfigureAwait(false);
         }
 
-        var eventLogPath = Path.Combine(takeDir, "events.jsonl");
         var manifestPath = Path.Combine(takeDir, "take.json");
-        var resolvedPath = Path.Combine(takeDir, "resolved.json");
-        var runLogPath = Path.Combine(takeDir, "run.log");
-
-        using var eventWriter = options.WriteTakeFiles ? EventLogWriter.CreateFile(eventLogPath) : null;
+        using var eventWriter = options.WriteTakeFiles ? EventLogWriter.CreateFile(Path.Combine(takeDir, "events.jsonl")) : null;
         using var ctx = new RunnerExecutionContext(
             script,
             clock,
@@ -88,14 +110,22 @@ public sealed class RunOrchestrator(
             captureBounds: captureSource?.CaptureBounds ?? new PixelRect(0, 0, 1600, 960),
             onEventEmitted: evt => eventWriter?.Write(evt),
             takeDirectory: takeDir,
-            runId: runId);
+            runId: runId)
+        {
+            DeferEventsUntilTimeline = true,
+            OnEventObserved = options.OnEvent,
+        };
+
+        using var safetyHandle = options.AttachSafety?.Invoke(ctx.Safety);
+        using var captureFaultCts = new CancellationTokenSource();
+        using var runCts = CancellationTokenSource.CreateLinkedTokenSource(ct, ctx.Safety.CancellationToken, captureFaultCts.Token);
+        var externalCt = ct;
+        ct = runCts.Token;
 
         if (options.SpeedOverride is { } spd && spd > 0) ctx.Speed = spd;
         if (options.SeedOverride is { } sd) ctx.Seed = sd;
 
         var fps = options.FpsOverride ?? script.Header.Fps;
-        var sha256 = ComputeSha256Hex(rawScriptText);
-        var scriptFileName = Path.GetFileName(script.Path);
         var targetMetas = new List<TargetMetadata>();
         var launchedTargets = new List<TargetDecl>();
 
@@ -104,211 +134,145 @@ public sealed class RunOrchestrator(
             StagecraftVersion = options.StagecraftVersion,
             CreatedUtc = nowUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
             Status = TakeStatus.Recording,
-            Script = new ScriptRef(scriptFileName, sha256, "script.stage"),
+            Script = new ScriptRef(Path.GetFileName(script.Path), ComputeSha256Hex(rawScriptText), "script.stage"),
             Clock = new ClockInfo("qpc", clock.Frequency, clock.T0Qpc),
             Seed = ctx.Seed,
         };
-
-        if (options.WriteTakeFiles)
-        {
-            TakeIo.WriteManifest(manifestPath, initialManifest);
-        }
+        if (options.WriteTakeFiles) TakeIo.WriteManifest(manifestPath, initialManifest);
 
         var status = TakeStatus.Complete;
         string? failureMessage = null;
+        string? failureCode = null;
+        SourceSpan? failureSpan = null;
+        using var watcherStop = new CancellationTokenSource();
+        Task? faultWatcher = null;
         CaptureInfo? captureInfo = null;
-        ICaptureSource? activeCaptureSource = captureSource;
+        var activeCaptureSource = captureSource;
+
+        void BeginTimeline()
+        {
+            var canvasW = script.Header.CanvasWidth > 0 ? script.Header.CanvasWidth : ctx.CaptureBounds.Width;
+            var canvasH = script.Header.CanvasHeight > 0 ? script.Header.CanvasHeight : ctx.CaptureBounds.Height;
+            ctx.BeginTimeline(new TakeBeginEvent { T = 0.0, Canvas = [canvasW, canvasH], Fps = fps });
+        }
+
+        void Fail(TakeStatus failStatus, string code, string message, SourceSpan? span = null, bool logged = false)
+        {
+            status = failStatus;
+            failureMessage = message;
+            failureCode = code;
+            failureSpan = span;
+            if (!logged) ctx.LogLine($"error {code}: {message}");
+            BeginTimeline();
+            ctx.Emit(new ErrorEvent
+            {
+                T = clock.Now,
+                Src = span is { } sp ? $"{sp.Start.Line}:{sp.Start.Column}" : null,
+                Code = code,
+                Message = message,
+            });
+        }
 
         try
         {
             // 1. Launch or attach declared targets, place them, and wait for `ready when`
+            options.OnPhase?.Invoke(RunPhases.Launching);
             foreach (var target in script.Targets)
             {
                 var winInfo = await windowController.LaunchOrAttachAsync(target, ctx.ResolveRuntimeVariable, ct).ConfigureAwait(false);
-                if (target.Launch is not null && !target.Attach)
-                {
-                    launchedTargets.Add(target);
-                }
+                if (target.Launch is not null && !target.Attach) launchedTargets.Add(target);
                 if (target.Place is { } place)
                 {
                     var placedBounds = await windowController.PlaceAsync(target.Name, place.Monitor, place.At, place.Size, ct).ConfigureAwait(false);
                     winInfo = winInfo with { Bounds = placedBounds };
                 }
-                if (target.Ready is { } readyCond)
-                {
-                    await WaitForTargetReadyAsync(target, readyCond, ctx, ct).ConfigureAwait(false);
-                }
-                targetMetas.Add(new TargetMetadata(target.Name, winInfo.ExePath, winInfo.FileVersion, winInfo.Pid));
+                if (target.Ready is { } readyCond) await TargetReadiness.WaitAsync(target, readyCond, ctx, ct).ConfigureAwait(false);
+                targetMetas.Add(new TargetMetadata(target.Name, winInfo.ExePath, winInfo.FileVersion, winInfo.Pid,
+                    winInfo.Title, winInfo.ClassName, winInfo.Bounds.ToArray(), winInfo.Dpi));
             }
+            options.OnPhase?.Invoke(RunPhases.Ready);
 
-            // Determine capture bounds from declared capture target
-            var capTargetName = script.Capture?.TargetName ?? script.Targets.FirstOrDefault()?.Name;
-            var capWin = capTargetName is not null ? windowController.GetWindowState(capTargetName) : null;
+            var capWin = ctx.CaptureTargetName is { } capName ? windowController.GetWindowState(capName) : null;
             if (capWin is not null)
             {
                 ctx.CaptureBounds = capWin.Bounds;
-                captureInfo = new CaptureInfo(
-                    "window",
-                    capWin.Hwnd,
-                    capWin.Title,
-                    capWin.ProcessName,
-                    capWin.Bounds.ToArray(),
-                    new MonitorInfo(1, @"\\.\DISPLAY1", [0, 0, 2560, 1440], capWin.Dpi));
+                // Refined below with what the capture source itself reports (real monitor, DPI, kind).
+                captureInfo = new CaptureInfo("window", capWin.Hwnd, capWin.Title, capWin.ProcessName, capWin.Bounds.ToArray(), Monitor: null);
             }
 
-            // 2. Start capture, wait for first frame to set t0, then wait lead-in (spec 02 §4)
+            // 2. Privacy preflight BEFORE recording (the prompt's wait must not end up in the video), then start
+            //    capture, wait for the first frame to set t0, then the lead-in (spec 00 §6.1, spec 02 §4).
             activeCaptureSource = captureSource ?? options.CaptureFactory?.Invoke(takeDir, capWin);
             long? firstFrameQpc = null;
             if (activeCaptureSource is not null)
             {
-                var firstFrame = await activeCaptureSource.StartAndWaitFirstFrameAsync(ct).ConfigureAwait(false);
-                firstFrameQpc = firstFrame.QpcTimestamp;
-                ctx.CaptureBounds = activeCaptureSource.CaptureBounds;
-
-                var preflightPath = Path.Combine(takeDir, "preflight.png");
-                if (options.ConfirmPreflight is not null && File.Exists(preflightPath))
+                if (options.ConfirmPreflight is not null)
                 {
-                    if (!options.ConfirmPreflight(preflightPath))
+                    options.OnPhase?.Invoke(RunPhases.Preflight);
+                    if (await activeCaptureSource.CapturePreflightAsync(ct).ConfigureAwait(false) is { } preflightPath
+                        && !options.ConfirmPreflight(preflightPath))
                     {
                         throw new RunAbortedException(AbortReason.UserCancelled, $"Aborted after preflight snapshot inspection: {preflightPath}");
                     }
                 }
+
+                var firstFrame = await activeCaptureSource.StartAndWaitFirstFrameAsync(ct).ConfigureAwait(false);
+                firstFrameQpc = firstFrame.QpcTimestamp;
+                ctx.CaptureBounds = activeCaptureSource.CaptureBounds;
+                ctx.Capture = activeCaptureSource;
+                captureInfo = activeCaptureSource.Describe() ?? captureInfo;
+                faultWatcher = WatchCaptureAsync(activeCaptureSource, captureFaultCts, watcherStop.Token);
+                options.OnPhase?.Invoke(RunPhases.Recording);
             }
 
             clock.Start(firstFrameQpc);
+            BeginTimeline();
 
-            var canvasW = script.Header.CanvasWidth > 0 ? script.Header.CanvasWidth : ctx.CaptureBounds.Width;
-            var canvasH = script.Header.CanvasHeight > 0 ? script.Header.CanvasHeight : ctx.CaptureBounds.Height;
-            ctx.Emit(new TakeBeginEvent
-            {
-                T = 0.0,
-                Canvas = [canvasW, canvasH],
-                Fps = fps,
-            });
-
-            if (options.LeadInSeconds > 0)
-            {
-                await clock.DelayAsync(options.LeadInSeconds, ct).ConfigureAwait(false);
-            }
+            if (options.LeadInSeconds > 0) await clock.DelayAsync(options.LeadInSeconds, ct).ConfigureAwait(false);
 
             // 3. Run the scheduled plan
-            var scheduler = new Scheduler(ctx);
-            await scheduler.RunPlanAsync(plan, ct, options.FromCheckpoint).ConfigureAwait(false);
+            options.OnPhase?.Invoke(RunPhases.Running);
+            await new Scheduler(ctx).RunPlanAsync(plan, ct, options.FromCheckpoint).ConfigureAwait(false);
         }
         catch (RunAbortedException ex)
         {
-            status = TakeStatus.Aborted;
-            failureMessage = ex.Message;
             ctx.LogLine($"aborted ({ex.Reason}): {ex.Message}");
-            ctx.Emit(new ErrorEvent
-            {
-                T = clock.Now,
-                Code = "STG2299",
-                Message = ex.Message,
-            });
+            Fail(TakeStatus.Aborted, "STG2299", ex.Message, logged: true);
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException) when (captureFaultCts.IsCancellationRequested)
         {
-            status = TakeStatus.Aborted;
-            failureMessage = ex.Message;
-            ctx.LogLine($"cancelled: {ex.Message}");
+            Fail(TakeStatus.Failed, "STG2402", $"capture failed: {activeCaptureSource?.Fault?.Message}");
+        }
+        catch (OperationCanceledException)
+        {
+            var message = ctx.Safety.AbortMessage
+                          ?? (externalCt.IsCancellationRequested ? "run cancelled by the caller" : "run cancelled");
+            ctx.LogLine($"cancelled: {message}");
+            Fail(TakeStatus.Aborted, "STG2299", message, logged: true);
         }
         catch (RunnerException ex)
         {
-            status = TakeStatus.Failed;
-            failureMessage = ex.Message;
-            ctx.LogLine($"error {ex.Code}: {ex.Message}");
-            ctx.Emit(new ErrorEvent
-            {
-                T = clock.Now,
-                Src = ex.Span is { } sp ? $"{sp.Start.Line}:{sp.Start.Column}" : null,
-                Code = ex.Code,
-                Message = ex.Message,
-            });
+            Fail(TakeStatus.Failed, ex.Code, ex.Message, ex.Span);
         }
         catch (Exception ex)
         {
-            status = TakeStatus.Failed;
-            failureMessage = ex.Message;
-            ctx.LogLine($"error STG2200: {ex.Message}");
-            ctx.Emit(new ErrorEvent
-            {
-                T = clock.Now,
-                Code = "STG2200",
-                Message = ex.Message,
-            });
+            Fail(TakeStatus.Failed, "STG2200", ex.Message);
         }
         finally
         {
-            // 4. Guaranteed safety cleanup: release all held buttons and keys in every exit path (spec 00 §6.2, spec 02 §5.5)
-            await ctx.StopTrackersAsync().ConfigureAwait(false);
-            ctx.Safety.ReleaseAllInputs(
-                onButtonReleased: (btn, pos) =>
-                {
-                    var cap = ctx.ToCapturePoint(pos);
-                    ctx.Emit(new PointerUpEvent
-                    {
-                        T = clock.Now,
-                        Button = VirtualKeyMap.ButtonName(btn),
-                        X = cap.X,
-                        Y = cap.Y,
-                        Sx = pos.X,
-                        Sy = pos.Y,
-                    });
-                },
-                onKeyReleased: (key, vk) =>
-                {
-                    ctx.Emit(new KeyUpEvent
-                    {
-                        T = clock.Now,
-                        Key = key,
-                        Vk = vk,
-                        Display = KeyNames.Display(key),
-                    });
-                });
-
-            if (activeCaptureSource is not null)
+            options.OnPhase?.Invoke(RunPhases.Stopping);
+            BeginTimeline();
+            await CleanupAsync(ctx, activeCaptureSource, faultWatcher, watcherStop, launchedTargets, failed =>
             {
-                try { await activeCaptureSource.StopAsync(CancellationToken.None).ConfigureAwait(false); } catch { /* ignore on teardown */ }
-                foreach (var (code, message) in activeCaptureSource.CaptureWarnings)
-                {
-                    ctx.Emit(new WarningEvent
-                    {
-                        T = clock.Now,
-                        Code = code,
-                        Message = message,
-                    });
-                }
-                if (activeCaptureSource.DroppedFrames > 0)
-                {
-                    ctx.Emit(new CaptureDropEvent
-                    {
-                        T = clock.Now,
-                        Count = activeCaptureSource.DroppedFrames,
-                    });
-                }
-                if (captureSource is null)
-                {
-                    try { await activeCaptureSource.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
-                }
-            }
-
-            // Close only targets that were launched by this run and have close on finish (spec 02 §5.1)
-            foreach (var launched in launchedTargets.Where(t => t.CloseOnFinish))
-            {
-                try { await windowController.CloseAsync(launched.Name, force: false, CancellationToken.None).ConfigureAwait(false); } catch { /* ignore */ }
-            }
-
-            ctx.Emit(new TakeEndEvent
-            {
-                T = clock.Now,
-                Status = status,
-            });
-
+                if (status != TakeStatus.Complete) return;
+                status = TakeStatus.Failed;
+                failureMessage = failed;
+                failureCode = "STG2402";
+            }).ConfigureAwait(false);
+            ctx.Emit(new TakeEndEvent { T = clock.Now, Status = status });
             eventWriter?.Flush();
         }
 
-        var warnings = ctx.Events.OfType<WarningEvent>().Select(w => $"{w.Code}: {w.Message}").ToList();
         var finalManifest = initialManifest with
         {
             Status = status,
@@ -318,52 +282,94 @@ public sealed class RunOrchestrator(
             Targets = targetMetas,
             Duration = Math.Round(clock.Now, 4),
             Seed = ctx.Seed,
-            Warnings = warnings,
+            Warnings = ctx.Events.OfType<WarningEvent>().Select(w => $"{w.Code}: {w.Message}").ToList(),
         };
 
         if (options.WriteTakeFiles)
         {
             TakeIo.WriteManifest(manifestPath, finalManifest);
-            TakeIo.WriteResolved(resolvedPath, ctx.ResolvedTargets);
-            await File.WriteAllLinesAsync(runLogPath, ctx.RunLog, Utf8NoBom, CancellationToken.None).ConfigureAwait(false);
+            TakeIo.WriteResolved(Path.Combine(takeDir, "resolved.json"), ctx.ResolvedTargets);
+            await File.WriteAllLinesAsync(Path.Combine(takeDir, "run.log"), ctx.RunLog, Utf8NoBom, CancellationToken.None).ConfigureAwait(false);
         }
 
-        return new RunResult(status, takeDir, finalManifest, ctx.Events, ctx.ResolvedTargets, failureMessage);
+        return new RunResult(status, takeDir, finalManifest, ctx.Events, ctx.ResolvedTargets, failureMessage, failureCode, failureSpan);
     }
 
-    static async Task WaitForTargetReadyAsync(TargetDecl target, Condition readyCond, RunnerExecutionContext ctx, CancellationToken ct)
+    /// <summary>
+    /// Guaranteed cleanup on every exit path (spec 00 §6.2, spec 02 §5.5): release held inputs, stop the capture,
+    /// close what this run launched. Each step is isolated so one failure can never skip the ones after it.
+    /// </summary>
+    async Task CleanupAsync(
+        RunnerExecutionContext ctx,
+        ICaptureSource? activeCaptureSource,
+        Task? faultWatcher,
+        CancellationTokenSource watcherStop,
+        List<TargetDecl> launchedTargets,
+        Action<string> onCaptureFailed)
     {
-        var start = ctx.Clock.Now;
-        var deadline = start + target.ReadyTimeout;
-        var winState = ctx.WindowController.GetWindowState(target.Name);
-        var rctx = new ResolveContext(
-            "ready",
-            target.Name,
-            target.ReadyTimeout,
-            winState?.Bounds ?? ctx.CaptureBounds,
-            winState?.Dpi ?? 96,
-            ctx.Input.GetCursorPosition(),
-            ctx.Script.Markers,
-            ctx.ResolveRuntimeVariable);
+        try { await ctx.StopTrackersAsync().ConfigureAwait(false); }
+        catch (Exception ex) { ctx.LogLine($"warning: stopping trackers failed: {ex.Message}"); }
+        ctx.Safety.ReleaseAllInputs();
 
-        while (true)
+        await watcherStop.CancelAsync().ConfigureAwait(false);
+        if (faultWatcher is not null) await faultWatcher.ConfigureAwait(false);
+        if (activeCaptureSource is not null)
         {
-            if (await ctx.ConditionProbe.EvaluateAsync(readyCond, rctx, ct).ConfigureAwait(false))
+            try
             {
-                return;
+                await activeCaptureSource.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                if (activeCaptureSource.Fault is { } lateFault) throw lateFault;
             }
-            if (ctx.Clock.Now >= deadline - 1e-9)
+            catch (Exception ex)
             {
-                throw new RunnerException("STG2103", $"Target `{target.Name}` was not ready within {target.ReadyTimeout:0.0}s", target.Span);
+                // A capture that fails while stopping lost frames: the take must not claim to be complete.
+                var message = $"capture failed: {ex.Message}";
+                ctx.LogLine("error STG2402: " + message);
+                ctx.Emit(new ErrorEvent { T = clock.Now, Code = "STG2402", Message = message });
+                onCaptureFailed(message);
             }
-            await ctx.Clock.DelayAsync(0.05, ct).ConfigureAwait(false);
+            foreach (var (code, message) in activeCaptureSource.CaptureWarnings)
+            {
+                ctx.Emit(new WarningEvent { T = clock.Now, Code = code, Message = message });
+            }
+            if (activeCaptureSource.DroppedFrames > 0)
+            {
+                ctx.Emit(new CaptureDropEvent { T = clock.Now, Count = activeCaptureSource.DroppedFrames });
+            }
+            if (captureSource is null)
+            {
+                try { await activeCaptureSource.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception ex) { ctx.LogLine($"warning: disposing capture failed: {ex.Message}"); }
+            }
+        }
+
+        // Close only targets that were launched by this run and have close on finish (spec 02 §5.1)
+        foreach (var launched in launchedTargets.Where(t => t.CloseOnFinish))
+        {
+            try { await windowController.CloseAsync(launched.Name, force: false, CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception ex) { ctx.LogLine($"warning: closing `{launched.Name}` failed: {ex.Message}"); }
         }
     }
 
-    static string ComputeSha256Hex(string text)
+    /// <summary>Stops the run as soon as the capture reports a fault, instead of driving the app with nothing recording.</summary>
+    static async Task WatchCaptureAsync(ICaptureSource source, CancellationTokenSource onFault, CancellationToken stop)
     {
-        var bytes = Encoding.UTF8.GetBytes(text);
-        var hash = SHA256.HashData(bytes);
-        return Convert.ToHexStringLower(hash);
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                if (source.Fault is not null)
+                {
+                    await onFault.CancelAsync().ConfigureAwait(false);
+                    return;
+                }
+                await Task.Delay(50, stop).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
+
+    static string ComputeSha256Hex(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }

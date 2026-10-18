@@ -45,9 +45,9 @@ public static class CliApp
         new("check", ["--json"], [], (a, o, e, f, _) => CheckCommand.Run(a, o, e, f)),
         new("fmt", ["--check"], [], (a, o, e, f, _) => FmtCommand.Run(a, o, e, f)),
         new("plan", ["--json"], [], (a, o, e, f, _) => PlanCommand.Run(a, o, e, f)),
-        new("dry-run", ["--highlight", "--yes"], [], (a, o, e, f, s) => RunWithServices(s, svc => DryRunCommand.Run(a, o, e, f, svc))),
-        new("rehearse", ["--yes"], ["--speed", "--from"], (a, o, e, f, s) => RunWithServices(s, svc => RehearseCommand.Run(a, o, e, f, svc))),
-        new("run", ["--yes", "--preflight", "--frame-index"], ["--out", "--from", "--seed", "--fps", "--encoder", "--ffmpeg", "--label"], (a, o, e, f, s) => RunWithServices(s, svc => RunCommand.Run(a, o, e, f, svc))),
+        new("dry-run", ["--highlight", "--yes", "--ipc"], [], (a, o, e, f, s) => RunWithServices(s, svc => DryRunCommand.Run(a, o, e, f, svc))),
+        new("rehearse", ["--yes", "--ipc"],["--speed", "--from"], (a, o, e, f, s) => RunWithServices(s, svc => RehearseCommand.Run(a, o, e, f, svc))),
+        new("run", ["--yes", "--preflight", "--frame-index", "--ipc"], ["--out", "--from", "--seed", "--fps", "--encoder", "--ffmpeg", "--label"], (a, o, e, f, s) => RunWithServices(s, svc => RunCommand.Run(a, o, e, f, svc))),
         new("pick", [], ["--target", "--script"], (a, o, e, f, s) => RunWithServices(s, svc => PickCommand.Run(a, o, e, f, svc)), RequireScriptFile: false),
         new("takes", ["--json"], [], (a, o, e, _, _) => TakesCommand.Run(a, o, e), RequireScriptFile: false),
         new("render", ["--plain", "--draft", "--report"],
@@ -56,7 +56,7 @@ public static class CliApp
         {
             OptionalValues = new Dictionary<string, string[]> { ["--report"] = [".json"] },
         },
-        new("slides", ["--png", "--pdf"], ["--out", "--theme", "--size"], (a, o, e, f, _) => SlidesCommand.Run(a, o, e, f)),
+        new("slides", ["--png", "--pdf"], ["--out", "--theme", "--size", "--steps"], (a, o, e, f, _) => SlidesCommand.Run(a, o, e, f)),
     ];
 
     static int RunWithServices(IRunnerCliServices? provided, Func<IRunnerCliServices, int> action)

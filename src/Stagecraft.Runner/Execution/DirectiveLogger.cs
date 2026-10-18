@@ -6,7 +6,6 @@ using Stagecraft.Lang.Formatting;
 using Stagecraft.Lang.Planning;
 using Stagecraft.Lang.Semantics;
 using Stagecraft.Lang.Syntax;
-using Stagecraft.Runner.Fakes;
 using Stagecraft.Timeline;
 using Stagecraft.Timeline.Events;
 
@@ -204,8 +203,7 @@ public static class DirectiveLogger
         }
 
         var trackerCts = new CancellationTokenSource();
-        var fakeClock = ctx.Clock as FakeClock;
-        fakeClock?.RegisterConcurrentWorkers(1);
+        ctx.Clock.RegisterConcurrentWorkers(1);
 
         const double tickInterval = 0.10; // 10 Hz (spec 02 §5.7)
         var firstTick = startTime + tickInterval;
@@ -276,7 +274,7 @@ public static class DirectiveLogger
             }
             finally
             {
-                fakeClock?.CompleteConcurrentWorker();
+                ctx.Clock.CompleteConcurrentWorker();
             }
         });
 

@@ -53,11 +53,16 @@ public sealed record CaptureInfo(
     [property: JsonPropertyName("rectScreen")] IReadOnlyList<int> RectScreen,
     [property: JsonPropertyName("monitor")] MonitorInfo? Monitor);
 
+/// <summary>A target in <c>take.json</c>: exe, file version, PID, window title, class, rect and DPI (spec 02 §5.1).</summary>
 public sealed record TargetMetadata(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("exe")] string? Exe,
     [property: JsonPropertyName("fileVersion")] string? FileVersion,
-    [property: JsonPropertyName("pid")] int? Pid);
+    [property: JsonPropertyName("pid")] int? Pid,
+    [property: JsonPropertyName("title")] string? Title = null,
+    [property: JsonPropertyName("class")] string? Class = null,
+    [property: JsonPropertyName("rect")] IReadOnlyList<int>? Rect = null,
+    [property: JsonPropertyName("dpi")] int? Dpi = null);
 
 /// <summary>The <c>take.json</c> manifest (spec 02 §6.2).</summary>
 public sealed record TakeManifest

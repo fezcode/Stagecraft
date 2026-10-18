@@ -40,8 +40,12 @@ public static class SyncExecutor
             // wait until timeouts are NOT scaled by speed (spec 01 §4)
             var timeout = v.Has("timeout") ? v.Get<double>("timeout") : 10.0;
             var poll = v.Has("poll") ? v.Get<double>("poll") : 0.05;
-            var deadline = startTime + timeout;
+            var deadline = ctx.Clock.Elapsed + timeout;
             var rctx = ctx.CreateResolveContext(stmt, stepId);
+            if (rctx.SecondsSinceContentChange is null && ContainsIdle(cond))
+            {
+                WarnIdleFallback(ctx, stepId, src);
+            }
 
             while (true)
             {
@@ -60,17 +64,38 @@ public static class SyncExecutor
                     return;
                 }
 
-                if (ctx.Clock.Now >= deadline - 1e-9)
+                if (ctx.Clock.Elapsed >= deadline - 1e-9)
                 {
                     throw new RunnerException(
-                        "STG2102",
+                        "STG2108",
                         $"`{TermPrinter.PrintStatementHead(stmt.Syntax)}` timed out after {timeout:0.0}s",
                         stmt.Span);
                 }
 
-                var nextWait = Math.Min(poll, deadline - ctx.Clock.Now);
+                var nextWait = Math.Min(poll, deadline - ctx.Clock.Elapsed);
                 await ctx.Clock.DelayAsync(Math.Max(0.001, nextWait), ct).ConfigureAwait(false);
             }
         }
+    }
+
+    public static bool ContainsIdle(Condition condition) => condition switch
+    {
+        IdleCondition => true,
+        NotCondition n => ContainsIdle(n.Inner),
+        AndCondition a => ContainsIdle(a.Left) || ContainsIdle(a.Right),
+        OrCondition o => ContainsIdle(o.Left) || ContainsIdle(o.Right),
+        _ => false,
+    };
+
+    /// <summary>
+    /// Without a capture (rehearse, the ready-wait before t0) there are no frames to diff, so <c>idle &lt;d&gt;</c>
+    /// becomes a plain wait of d; say so, since the app may still be repainting (STG2107).
+    /// </summary>
+    public static void WarnIdleFallback(RunnerExecutionContext ctx, string? stepId, string? src)
+    {
+        ArgumentNullException.ThrowIfNull(ctx);
+        const string message = "`idle` has no capture to watch here, so it waits its full duration instead of for the app to stop repainting";
+        ctx.LogLine("warning STG2107: " + message);
+        ctx.Emit(new WarningEvent { T = ctx.Clock.Now, Step = stepId, Src = src, Code = "STG2107", Message = message });
     }
 }

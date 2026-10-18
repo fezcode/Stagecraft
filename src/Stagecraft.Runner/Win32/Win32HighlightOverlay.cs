@@ -1,149 +1,77 @@
-using System.Runtime.InteropServices;
 using Stagecraft.Runner.Abstractions;
 using Stagecraft.Runner.Execution;
+using Stagecraft.Runner.Picker;
 using Stagecraft.Timeline;
 
 namespace Stagecraft.Runner.Win32;
 
 /// <summary>
-/// Topmost, click-through Win32 border overlay window for <c>stagecraft dry-run --highlight</c> (spec 02 §2).
-/// Never captured because no capture runs during <c>dry-run</c>.
+/// Topmost, click-through border overlay for <c>stagecraft dry-run --highlight</c> (spec 02 §2) and the picker's
+/// crosshair (spec 02 §9). Never captured, because no capture runs during <c>dry-run</c> or <c>pick</c>. All
+/// windows live on one <see cref="OverlayThread"/>; the waiting between show and hide happens on the caller.
 /// </summary>
-public sealed partial class Win32HighlightOverlay(ITakeClock? clock = null) : IHighlightOverlay
+public sealed class Win32HighlightOverlay(ITakeClock? clock = null) : IHighlightOverlay, IPickOverlayFactory, IDisposable
 {
-    const uint WsPopup = 0x80000000;
-    const uint WsVisible = 0x10000000;
-    const uint WsExLayered = 0x00080000;
-    const uint WsExTransparent = 0x00000020;
-    const uint WsExTopmost = 0x00000008;
-    const uint WsExToolWindow = 0x00000080;
-    const uint WsExNoActivate = 0x08000000;
-    const uint LwaColorKey = 0x00000001;
-    const uint LwaAlpha = 0x00000002;
-    const int RgnDiff = 4;
+    const int BorderPx = 3;
 
     readonly ITakeClock timer = clock ?? new QpcTakeClock();
+    readonly HashSet<nint> live = [];
+    readonly Lock sync = new();
+    OverlayThread? thread;
 
-    [LibraryImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-    private static partial nint CreateWindowEx(
-        uint dwExStyle,
-        string lpClassName,
-        string lpWindowName,
-        uint dwStyle,
-        int x,
-        int y,
-        int nWidth,
-        int nHeight,
-        nint hWndParent,
-        nint hMenu,
-        nint hInstance,
-        nint lpParam);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool DestroyWindow(nint hWnd);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetLayeredWindowAttributes(nint hwnd, uint crKey, byte bAlpha, uint dwFlags);
-
-    [LibraryImport("user32.dll")]
-    private static partial int SetWindowRgn(nint hWnd, nint hRgn, [MarshalAs(UnmanagedType.Bool)] bool bRedraw);
-
-    [LibraryImport("gdi32.dll")]
-    private static partial nint CreateRectRgn(int x1, int y1, int x2, int y2);
-
-    [LibraryImport("gdi32.dll")]
-    private static partial int CombineRgn(nint hrgnDst, nint hrgnSrc1, nint hrgnSrc2, int iMode);
-
-    [LibraryImport("gdi32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool DeleteObject(nint ho);
-
-    [LibraryImport("user32.dll")]
-    private static partial nint GetDC(nint hWnd);
-
-    [LibraryImport("user32.dll")]
-    private static partial int ReleaseDC(nint hWnd, nint hDC);
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct NativeRect
+    OverlayThread Thread
     {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
+        get
+        {
+            lock (sync)
+            {
+                // Created on first use; its shutdown destroys whatever is still on screen.
+                return thread ??= new OverlayThread(() =>
+                {
+                    foreach (var hwnd in live) OverlayWindows.Destroy(hwnd);
+                    live.Clear();
+                });
+            }
+        }
     }
-
-    [LibraryImport("user32.dll")]
-    private static partial int FillRect(nint hDC, ref NativeRect lprc, nint hbr);
-
-    [LibraryImport("gdi32.dll")]
-    private static partial nint CreateSolidBrush(uint color);
 
     public async Task HighlightAsync(PixelRect screenRect, string label, double durationSeconds = 0.25, CancellationToken ct = default)
     {
-        const int BorderPx = 3;
-        var w = Math.Max(8, screenRect.Width + BorderPx * 2);
-        var h = Math.Max(8, screenRect.Height + BorderPx * 2);
-        var x = screenRect.X - BorderPx;
-        var y = screenRect.Y - BorderPx;
-
-        // Use the built-in Win32 "STATIC" class with a hollow frame region so only the 3px border is visible
-        var hwnd = CreateWindowEx(
-            WsExTopmost | WsExLayered | WsExTransparent | WsExToolWindow | WsExNoActivate,
-            "STATIC",
-            label,
-            WsPopup | WsVisible,
-            x,
-            y,
-            w,
-            h,
-            nint.Zero,
-            nint.Zero,
-            nint.Zero,
-            nint.Zero);
-
-        if (hwnd == nint.Zero)
+        var overlay = Thread;
+        var hwnd = await overlay.InvokeAsync(() =>
         {
-            await timer.DelayAsync(durationSeconds, ct).ConfigureAwait(false);
-            return;
-        }
-
+            var h = OverlayWindows.CreateFrame(OverlayWindows.SolidClass(OverlayWindows.Violet), screenRect, BorderPx);
+            if (h != 0) live.Add(h);
+            return h;
+        }).ConfigureAwait(false);
         try
         {
-            _ = SetLayeredWindowAttributes(hwnd, 0, 235, LwaAlpha | LwaColorKey);
-            var outerRgn = CreateRectRgn(0, 0, w, h);
-            var innerRgn = CreateRectRgn(BorderPx, BorderPx, w - BorderPx, h - BorderPx);
-            _ = CombineRgn(outerRgn, outerRgn, innerRgn, RgnDiff);
-            _ = DeleteObject(innerRgn);
-            if (SetWindowRgn(hwnd, outerRgn, true) == 0)
-            {
-                _ = DeleteObject(outerRgn);
-            }
-
-            var dc = GetDC(hwnd);
-            if (dc != nint.Zero)
-            {
-                // Electric violet/cyan highlight (#7C5CFF -> COLORREF 0x00FF5C7C)
-                var brush = CreateSolidBrush(0x00FF5C7C);
-                try
-                {
-                    var r = new NativeRect { Left = 0, Top = 0, Right = w, Bottom = h };
-                    _ = FillRect(dc, ref r, brush);
-                }
-                finally
-                {
-                    _ = DeleteObject(brush);
-                    _ = ReleaseDC(hwnd, dc);
-                }
-            }
-
             await timer.DelayAsync(durationSeconds, ct).ConfigureAwait(false);
         }
         finally
         {
-            _ = DestroyWindow(hwnd);
+            if (hwnd != 0)
+            {
+                await overlay.InvokeAsync(() =>
+                {
+                    live.Remove(hwnd);
+                    OverlayWindows.Destroy(hwnd);
+                    return true;
+                }).ConfigureAwait(false);
+            }
         }
+    }
+
+    public IPickOverlay CreatePickOverlay() => new Win32PickOverlay(Thread);
+
+    public void Dispose()
+    {
+        OverlayThread? t;
+        lock (sync)
+        {
+            t = thread;
+            thread = null;
+        }
+        t?.Dispose();
     }
 }

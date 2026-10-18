@@ -5,6 +5,7 @@
     <AssemblyName>stagecraft</AssemblyName>
     <RootNamespace>Stagecraft.Cli</RootNamespace>
     <ApplicationIcon>..\..\assets\icon\stagecraft.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>0.1.0</Version>
     <AssemblyVersion>0.1.0.0</AssemblyVersion>
     <FileVersion>0.1.0.0</FileVersion>

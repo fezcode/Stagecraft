@@ -66,27 +66,30 @@ static class HelpText
 
             """,
         "dry-run" => """
-            Usage: stagecraft dry-run <script> [--highlight] [--yes]
+            Usage: stagecraft dry-run <script> [--highlight] [--yes] [--ipc]
 
             Launches or attaches declared targets and resolves every selector, coordinate, marker and rectangle
-            in script order WITHOUT injecting mouse or keyboard input.
+            in script order WITHOUT injecting mouse or keyboard input. `ready when` is waited for first.
 
             Options:
               --highlight  Flash a topmost click-through border around each resolved element
               --yes        Skip the pre-run confirmation prompt
+              --ipc        Speak the JSON-lines protocol on stdin/stdout (docs/ipc-protocol.md)
               -h, --help   Show this help
 
             """,
         "rehearse" => """
-            Usage: stagecraft rehearse <script> [--speed <n>] [--from <checkpoint>] [--yes]
+            Usage: stagecraft rehearse <script> [--speed <n>] [--from <checkpoint>] [--yes] [--ipc]
 
             Runs the script against the target application with real mouse and keyboard input, without video
             capture, and prints the actual step timings. Press Ctrl+Alt+Pause at any time to abort.
 
             Options:
               --speed <n>          Multiplier for authored durations (e.g. --speed 2)
-              --from <checkpoint>  Skip live actions before `checkpoint "<name>"`
+              --from <checkpoint>  Skip live actions before `checkpoint "<name>"` (unknown names: exit 1)
               --yes                Skip the pre-run confirmation prompt
+              --ipc                Speak the JSON-lines protocol on stdin/stdout (docs/ipc-protocol.md);
+                                   implies the confirmation was given, the panic key stays armed
               -h, --help           Show this help
 
             """,
@@ -98,25 +101,31 @@ static class HelpText
 
             Options:
               --out <dir>                    Output directory for takes (default: takes/ next to script)
-              --from <checkpoint>            Skip live actions before `checkpoint "<name>"`
+              --from <checkpoint>            Skip live actions before `checkpoint "<name>"` (unknown names: exit 1)
               --seed <n>                     Random seed for human path jitter
               --fps <n>                      Override capture frame rate (default: 60)
-              --encoder <auto|nvenc|amf|qsv|x264>  H.264 encoder selection
+              --encoder <auto|nvenc|amf|qsv|x264>  H.264 encoder (auto: first that passes a test encode)
               --ffmpeg <path>                Explicit path to ffmpeg.exe (>= 6.0)
               --label <text>                 Optional label suffix on the take folder
               --preflight                    Save preflight.png before recording window captures
               --frame-index                  Write per-frame QPC index (frames.bin)
               --yes                          Skip confirmation prompts
+              --ipc                          Speak the JSON-lines protocol on stdin/stdout (docs/ipc-protocol.md);
+                                             the preflight is approved over the protocol
               -h, --help                     Show this help
 
             """,
         "pick" => """
             Usage: stagecraft pick [--target <window>] [--script <script>]
 
-            Interactive console marker and UIA selector picker.
+            Interactive marker and UIA selector picker. F8, F9 and Esc are global hotkeys while picking,
+            so the target app can keep the focus; a crosshair and the hovered element's frame are drawn
+            on a click-through overlay (nothing is recorded).
             Hover over a point and press F8 to capture window-relative coordinates, F9 to capture the UIA
-            element under the cursor as the shortest unique selector, or Esc to finish.
-            Saves named markers into `<script>.markers.stage` (sorted and formatted).
+            element under the cursor as the shortest unique selector, or Esc to finish. Points and
+            elements outside the target window are refused (STG2110).
+            Saves named markers into `<script>.markers.stage`: only that marker line is written; comments
+            and other lines are kept, and new markers are inserted in sorted order.
 
             Options:
               --target <window>  Target window name or title
@@ -168,15 +177,18 @@ static class HelpText
 
             """,
         "slides" => """
-            Usage: stagecraft slides <script> [--png] [--pdf] [--theme <name>] [--size <WxH>] [--out <dir>]
+            Usage: stagecraft slides <script> [--png] [--pdf] [--steps <fps>] [--theme <name>] [--size <WxH>] [--out <dir>]
 
-            Exports every `slide` block in a .stage script to settled PNG images and/or a multi-page
-            handout PDF.
+            Exports every `slide` block in a .stage script (and `deck` imports) to PNG images of each
+            slide's settled final state and/or a multi-page handout PDF. Layout and asset problems
+            (auto-shrunk or truncated text, missing logos/images/icons, unknown words) are printed
+            as warnings.
 
             Options:
               --png          Export settled PNG images (default when --pdf is not specified)
               --pdf          Export multi-page handout PDF (slides-handout.pdf)
-              --theme <name> Theme override (midnight, daylight, cyberpunk, paper, terminal)
+              --steps <fps>  Also export every animation step at <fps> frames per second
+              --theme <name> Theme override (midnight, daylight, mono, sakura, phosphor, or a theme .json)
               --size <WxH>   Canvas size override (default: 1920x1080)
               --out <dir>    Output directory (default: slides-out/ next to script)
               -h, --help     Show this help

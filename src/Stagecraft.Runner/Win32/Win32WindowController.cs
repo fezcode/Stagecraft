@@ -52,7 +52,7 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
         }
 
         var timeout = target.ReadyTimeout > 0 ? target.ReadyTimeout : 20.0;
-        var deadline = timer.Now + timeout;
+        var deadline = timer.Elapsed + timeout;
 
         while (true)
         {
@@ -87,7 +87,7 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
                 return RegisterTarget(target.Name, candidates[0], launchedRootPid, launchedByUs, target.Span);
             }
 
-            if (timer.Now >= deadline - 1e-9)
+            if (timer.Elapsed >= deadline - 1e-9)
             {
                 throw new RunnerException(
                     "STG2104",
@@ -106,7 +106,7 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
         ArgumentNullException.ThrowIfNull(env);
 
         var rootPid = api.StartProcess(exePath, args, cwd, env);
-        var deadline = timer.Now + 20.0;
+        var deadline = timer.Elapsed + 20.0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -116,7 +116,7 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
             {
                 return RegisterTarget(name, win, rootPid, launchedByUs: true, span: null);
             }
-            if (timer.Now >= deadline - 1e-9)
+            if (timer.Elapsed >= deadline - 1e-9)
             {
                 throw new RunnerException("STG2104", $"Launched process `{exePath}` for target `{name}` did not create a window within 20s");
             }
@@ -234,31 +234,33 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
     {
         if (!targets.TryGetValue(targetName, out var t)) return Task.CompletedTask;
 
-        api.PostCloseMessage(t.Hwnd);
-
-        // Spec 02 §5.1: only kill processes launched by this run (or when explicit `close force` is scripted).
-        // Never kill an attached user process on normal teardown.
-        if (t.WasLaunchedByUs || force)
+        // Spec 02 §5.1: never touch a process this run did not start. An attached window belongs to the user,
+        // so `close` (with or without `force`) must not close or kill it.
+        if (!t.WasLaunchedByUs)
         {
-            var killPid = t.RootLaunchedPid ?? t.Pid;
-            if (!force)
-            {
-                if (!api.WaitForProcessExit(killPid, timeoutMs: 3000))
-                {
-                    api.KillProcessTree(killPid);
-                }
-            }
-            else
-            {
-                api.KillProcessTree(killPid);
-            }
+            throw new RunnerException(
+                "STG2207",
+                $"`{targetName}` was attached, not launched by this run; Stagecraft only closes windows it started",
+                t.Span);
         }
 
+        api.PostCloseMessage(t.Hwnd);
+        var killPid = t.RootLaunchedPid ?? t.Pid;
+        if (force || !api.WaitForProcessExit(killPid, timeoutMs: 3000))
+        {
+            api.KillProcessTree(killPid);
+        }
         return Task.CompletedTask;
     }
 
     public WindowStateInfo? GetWindowState(string targetName) =>
         targets.TryGetValue(targetName, out var t) ? t.State : null;
+
+    public IReadOnlyList<string> GetTopLevelWindowTitles() =>
+        [.. api.EnumTopLevelWindows().Select(w => w.Title).Where(t => !string.IsNullOrWhiteSpace(t))];
+
+    public bool IsForeground(string targetName) =>
+        targets.TryGetValue(targetName, out var t) && api.GetForegroundWindow() == t.Hwnd;
 
     WindowStateInfo RegisterTarget(string name, TopLevelWindowRecord win, int? launchedRootPid, bool launchedByUs, SourceSpan? span)
     {
@@ -279,7 +281,8 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
             win.FileVersion,
             win.Pid,
             win.ExtendedBounds,
-            win.Dpi);
+            win.Dpi,
+            win.ClassName);
 
         targets[name] = new ManagedTarget(name, win.Hwnd, win.Pid, launchedRootPid, launchedByUs, state, span);
         return state;
@@ -307,7 +310,7 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
         var monitors = api.GetMonitors();
         if (monitors.Count == 0)
         {
-            return new MonitorDescriptor(1, @"\\.\DISPLAY1", true, new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1040), 96);
+            throw new RunnerException("STG2109", "No display monitors were found to place the window on.");
         }
         if (monitorRef is null || monitorRef.Primary)
         {
@@ -315,16 +318,20 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
         }
         if (monitorRef.Index is { } idx)
         {
-            return monitors.FirstOrDefault(m => m.Index == idx)
-                   ?? (idx >= 1 && idx <= monitors.Count ? monitors[idx - 1] : monitors[0]);
+            return monitors.FirstOrDefault(m => m.Index == idx) ?? throw MonitorNotFound($"monitor {idx}", monitors);
         }
         if (!string.IsNullOrEmpty(monitorRef.Device))
         {
             return monitors.FirstOrDefault(m => string.Equals(m.Device, monitorRef.Device, StringComparison.OrdinalIgnoreCase))
-                   ?? monitors[0];
+                   ?? throw MonitorNotFound($"monitor \"{monitorRef.Device}\"", monitors);
         }
-        return monitors[0];
+        return monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
     }
+
+    // Placing a window on a different monitor than the script asked for would record the wrong screen.
+    static RunnerException MonitorNotFound(string what, IReadOnlyList<MonitorDescriptor> monitors) =>
+        new("STG2109", $"{what} does not exist; available: " + string.Join(", ", monitors.Select(m =>
+            $"monitor {m.Index} {m.Device}{(m.IsPrimary ? " (primary)" : "")} {m.Bounds.Width}x{m.Bounds.Height}")));
 
     static bool MatchesWindow(TopLevelWindowRecord w, WindowMatch? match, IReadOnlySet<int>? allowedPids, Func<string, string?> interpolate)
     {

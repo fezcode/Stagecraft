@@ -25,6 +25,8 @@ public sealed class SafetyMonitor(ITakeClock clock, InputStateTracker tracker) :
     PixelPoint? anchorMousePoint;
     double anchorMouseTime;
     TaskCompletionSource<bool>? pauseTcs;
+    double totalPaused;
+    bool disposed;
 
     public InterferencePolicy Policy { get; set; } = InterferencePolicy.Pause;
 
@@ -37,17 +39,32 @@ public sealed class SafetyMonitor(ITakeClock clock, InputStateTracker tracker) :
     /// <summary>Prompt callback invoked when <see cref="Policy"/> is <see cref="InterferencePolicy.Pause"/>. Returns true to resume, false to abort.</summary>
     public Func<InterferenceEvent, Task<bool>>? OnPausePrompt { get; set; }
 
-    public void TriggerPanic()
+    /// <summary>Seconds spent paused for interference so far (motion that spans a pause shifts by it).</summary>
+    public double TotalPausedSeconds
+    {
+        get { lock (sync) return totalPaused; }
+    }
+
+    /// <summary>Called for every button the monitor releases on abort, so the event log records the pointer.up.</summary>
+    public Action<MouseButton, PixelPoint>? OnButtonReleased { get; set; }
+
+    /// <summary>Called for every key the monitor releases on abort, so the event log records the key.up.</summary>
+    public Action<string, ushort>? OnKeyReleased { get; set; }
+
+    public void TriggerPanic() => Abort(AbortReason.PanicHotkey, $"panic hotkey triggered at {clock.Now:0.00}s");
+
+    /// <summary>Aborts the run now: cancels it, ends any pause, and releases every held button and key.</summary>
+    public void Abort(AbortReason reason, string message)
     {
         lock (sync)
         {
-            if (cts.IsCancellationRequested) return;
-            AbortReason = AbortReason.PanicHotkey;
-            AbortMessage = $"panic hotkey triggered at {clock.Now:0.00}s";
+            if (disposed || cts.IsCancellationRequested) return;
+            AbortReason = reason;
+            AbortMessage = message;
             cts.Cancel();
             pauseTcs?.TrySetResult(false);
         }
-        tracker.ReleaseAll();
+        ReleaseAllInputs();
     }
 
     public void ReportPhysicalMouseMove(PixelPoint physicalPoint)
@@ -84,42 +101,34 @@ public sealed class SafetyMonitor(ITakeClock clock, InputStateTracker tracker) :
 
     void HandleInterference(InterferenceEvent evt)
     {
+        var abortNow = false;
         lock (sync)
         {
             if (cts.IsCancellationRequested) return;
             if (Policy == InterferencePolicy.Abort)
             {
-                AbortReason = AbortReason.Interference;
-                AbortMessage = evt.Description;
-                cts.Cancel();
-                pauseTcs?.TrySetResult(false);
-                tracker.ReleaseAll();
-                return;
+                abortNow = true;
             }
-
-            if (pauseTcs is null)
+            else if (pauseTcs is null)
             {
                 pauseTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var tcs = pauseTcs;
                 var prompt = OnPausePrompt;
+                var pausedAt = clock.Now;
                 _ = Task.Run(async () =>
                 {
                     var resume = prompt is not null && await prompt(evt).ConfigureAwait(false);
                     lock (sync)
                     {
                         pauseTcs = null;
-                        if (!resume && !cts.IsCancellationRequested)
-                        {
-                            AbortReason = AbortReason.Interference;
-                            AbortMessage = evt.Description;
-                            cts.Cancel();
-                            tracker.ReleaseAll();
-                        }
+                        totalPaused += Math.Max(0, clock.Now - pausedAt);
                     }
+                    if (!resume) Abort(AbortReason.Interference, evt.Description);
                     tcs.TrySetResult(resume);
                 });
             }
         }
+        if (abortNow) Abort(AbortReason.Interference, evt.Description);
     }
 
     public async Task WaitIfPausedAsync(CancellationToken externalCt = default)
@@ -143,8 +152,17 @@ public sealed class SafetyMonitor(ITakeClock clock, InputStateTracker tracker) :
         }
     }
 
+    /// <summary>Releases everything held; the callbacks default to <see cref="OnButtonReleased"/>/<see cref="OnKeyReleased"/>.</summary>
     public void ReleaseAllInputs(Action<MouseButton, PixelPoint>? onButtonReleased = null, Action<string, ushort>? onKeyReleased = null) =>
-        tracker.ReleaseAll(onButtonReleased, onKeyReleased);
+        tracker.ReleaseAll(onButtonReleased ?? OnButtonReleased, onKeyReleased ?? OnKeyReleased);
 
-    public void Dispose() => cts.Dispose();
+    public void Dispose()
+    {
+        lock (sync)
+        {
+            if (disposed) return;
+            disposed = true;
+        }
+        cts.Dispose();
+    }
 }

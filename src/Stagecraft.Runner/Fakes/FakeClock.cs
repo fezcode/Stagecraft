@@ -5,12 +5,14 @@ namespace Stagecraft.Runner.Fakes;
 /// <summary>
 /// Deterministic virtual clock for unit tests. Advances immediately in single-worker mode and coordinates
 /// parallel sleepers in exact chronological order when inside <see cref="EnterConcurrentScope"/>.
+/// Like <see cref="QpcTakeClock"/>, <see cref="Now"/> is 0 until <see cref="Start"/>; <see cref="Elapsed"/> always runs.
 /// </summary>
 public sealed class FakeClock : ITakeClock
 {
     readonly Lock sync = new();
     readonly List<Waiter> waiters = [];
-    double now;
+    double elapsed;
+    double? startedAt;
     long t0Qpc = 1_000_000_000;
     int activeConcurrentWorkers = 1;
 
@@ -22,7 +24,15 @@ public sealed class FakeClock : ITakeClock
     {
         get
         {
-            lock (sync) return now;
+            lock (sync) return startedAt is { } s ? elapsed - s : 0.0;
+        }
+    }
+
+    public double Elapsed
+    {
+        get
+        {
+            lock (sync) return elapsed;
         }
     }
 
@@ -31,8 +41,7 @@ public sealed class FakeClock : ITakeClock
         lock (sync)
         {
             this.t0Qpc = t0Qpc ?? 1_000_000_000;
-            now = 0.0;
-            waiters.Clear();
+            startedAt = elapsed;
         }
     }
 
@@ -42,7 +51,7 @@ public sealed class FakeClock : ITakeClock
         List<Waiter> ready;
         lock (sync)
         {
-            now += seconds;
+            elapsed += seconds;
             ready = PopReadyWaitersLocked();
         }
         foreach (var w in ready) w.Completion.TrySetResult();
@@ -86,29 +95,39 @@ public sealed class FakeClock : ITakeClock
         double target;
         lock (sync)
         {
-            target = now + seconds;
+            target = elapsed + seconds;
         }
-        return WaitUntilAsync(target, ct);
+        return WaitUntilElapsedAsync(target, ct);
     }
 
-    public async Task WaitUntilAsync(double targetTimeSeconds, CancellationToken ct = default)
+    public Task WaitUntilAsync(double targetTimeSeconds, CancellationToken ct = default)
+    {
+        double target;
+        lock (sync)
+        {
+            target = (startedAt ?? 0) + targetTimeSeconds;
+        }
+        return WaitUntilElapsedAsync(target, ct);
+    }
+
+    async Task WaitUntilElapsedAsync(double target, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         Task waitTask;
         List<Waiter> toWake;
         lock (sync)
         {
-            if (targetTimeSeconds <= now + 1e-12)
+            if (target <= elapsed + 1e-12)
             {
                 return;
             }
             if (activeConcurrentWorkers <= 1 && waiters.Count == 0)
             {
-                now = targetTimeSeconds;
+                elapsed = target;
                 return;
             }
 
-            var waiter = new Waiter(targetTimeSeconds);
+            var waiter = new Waiter(target);
             waiters.Add(waiter);
             waitTask = waiter.Completion.Task;
             toWake = PumpLocked();
@@ -118,6 +137,7 @@ public sealed class FakeClock : ITakeClock
 
         using var reg = ct.Register(() =>
         {
+            List<Waiter> ready;
             lock (sync)
             {
                 for (var i = waiters.Count - 1; i >= 0; i--)
@@ -129,7 +149,9 @@ public sealed class FakeClock : ITakeClock
                         w.Completion.TrySetCanceled(ct);
                     }
                 }
+                ready = PumpLocked();
             }
+            foreach (var w in ready) w.Completion.TrySetResult();
         });
 
         await waitTask.ConfigureAwait(false);
@@ -144,7 +166,7 @@ public sealed class FakeClock : ITakeClock
         if (waiters.Count > 0 && waiters.Count >= Math.Max(1, activeConcurrentWorkers))
         {
             var nextTime = waiters.Min(w => w.TargetTime);
-            if (nextTime > now) now = nextTime;
+            if (nextTime > elapsed) elapsed = nextTime;
             ready = PopReadyWaitersLocked();
         }
         return ready;
@@ -155,7 +177,7 @@ public sealed class FakeClock : ITakeClock
         var ready = new List<Waiter>();
         for (var i = waiters.Count - 1; i >= 0; i--)
         {
-            if (waiters[i].TargetTime <= now + 1e-9)
+            if (waiters[i].TargetTime <= elapsed + 1e-9)
             {
                 ready.Add(waiters[i]);
                 waiters.RemoveAt(i);

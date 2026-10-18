@@ -13,6 +13,7 @@ namespace Stagecraft.Cli;
 
 public sealed record CaptureSessionRequest(
     string TakeDirectory,
+    Stagecraft.Lang.Checking.CaptureDecl? Capture,
     WindowStateInfo? TargetWindow,
     FfmpegInfo Ffmpeg,
     double Fps,
@@ -33,6 +34,9 @@ public interface IRunnerCliServices
     TextReader Stdin { get; }
 
     IUiaBackend UiaBackend => new InMemoryUiaBackend();
+
+    /// <summary>Arms the panic key, interference hooks, Ctrl+C and the pause prompt for one run (no-op by default).</summary>
+    IDisposable AttachSafety(Stagecraft.Runner.Safety.SafetyMonitor monitor, TextWriter output) => NoSafety.Instance;
     IPickInputSource PickInputSource => new ConsolePickInputSource();
 
     FfmpegInfo LocateFfmpeg(string? explicitPath = null) =>
@@ -47,15 +51,9 @@ public interface IRunnerCliServices
     ICaptureSource CreateCaptureSession(CaptureSessionRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        nint hwnd = 0;
-        if (request.TargetWindow?.Hwnd is { } hStr && hStr.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-        {
-            _ = nint.TryParse(hStr.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out hwnd);
-        }
-
-        IFrameCaptureBackend backend = hwnd != 0
-            ? new Win32WindowCaptureBackend(hwnd)
-            : new Win32WindowCaptureBackend(request.TargetWindow?.Bounds ?? new PixelRect(0, 0, 1600, 960));
+        // Exactly the declared window, monitor or region, via Windows.Graphics.Capture; never a guessed rectangle.
+        var target = Stagecraft.Capture.Wgc.CaptureTargetSelection.Choose(request.Capture, request.TargetWindow, Stagecraft.Capture.Wgc.DisplayInfo.Monitors());
+        IFrameCaptureBackend backend = new Stagecraft.Capture.Wgc.WgcCaptureBackend(target);
 
         var encoder = new FfmpegVideoEncoder(request.Ffmpeg, request.EncoderMode);
         return new CaptureSession(
@@ -70,6 +68,13 @@ public interface IRunnerCliServices
     }
 }
 
+sealed class NoSafety : IDisposable
+{
+    public static readonly NoSafety Instance = new();
+
+    public void Dispose() { }
+}
+
 /// <summary>Production Windows services backed by <see cref="SendInputDriver"/>, <see cref="Win32WindowController"/>, and <see cref="FlaUiaBackend"/>.</summary>
 public sealed class WindowsRunnerCliServices : IRunnerCliServices, IDisposable
 {
@@ -81,7 +86,7 @@ public sealed class WindowsRunnerCliServices : IRunnerCliServices, IDisposable
         InputDriver = new SendInputDriver();
         WindowController = new Win32WindowController(clock: Clock);
         TargetResolver = new LiveTargetResolver(uia, Clock);
-        ConditionProbe = new LiveConditionProbe(uia, WindowController);
+        ConditionProbe = new LiveConditionProbe(uia, WindowController, Clock);
         ShellRunner = new ProcessShellRunner();
         HighlightOverlay = new Win32HighlightOverlay(Clock);
         Stdin = stdin ?? Console.In;
@@ -98,5 +103,12 @@ public sealed class WindowsRunnerCliServices : IRunnerCliServices, IDisposable
     public IUiaBackend UiaBackend => uia;
     public IPickInputSource PickInputSource { get; } = new ConsolePickInputSource();
 
-    public void Dispose() => uia.Dispose();
+    public IDisposable AttachSafety(Stagecraft.Runner.Safety.SafetyMonitor monitor, TextWriter output) =>
+        new ConsoleSafety(monitor, Stdin, output);
+
+    public void Dispose()
+    {
+        (HighlightOverlay as IDisposable)?.Dispose();
+        uia.Dispose();
+    }
 }

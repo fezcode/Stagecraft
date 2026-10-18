@@ -135,7 +135,7 @@ public sealed class LiveTargetResolver(IUiaBackend uiaBackend, ITakeClock clock)
                     var roleKind = SelectorMatcher.GetLeafRoleKind(anchored.Inner);
                     if (roleKind is not null)
                     {
-                        var partNode = SelectorMatcher.TryMatchPart(innerNode, roleKind, anchorName, ctx);
+                        var partNode = SelectorMatcher.TryMatchPart(uiaBackend, innerNode, roleKind, anchorName, ctx);
                         if (partNode is not null)
                         {
                             var pb = partNode.Bounds;
@@ -182,16 +182,17 @@ public sealed class LiveTargetResolver(IUiaBackend uiaBackend, ITakeClock clock)
         CancellationToken ct)
     {
         var timeout = Math.Max(0.0, ctx.TimeoutSeconds);
-        var deadline = clock.Now + timeout;
+        var deadline = clock.Elapsed + timeout;
         var retries = 0;
 
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var root = uiaBackend.GetWindowRoot(ctx.WindowHwnd);
-            if (root is not null)
+            // Fresh roots and a fresh query on every attempt: elements are never reused across attempts or statements.
+            var roots = uiaBackend.GetSearchRoots(ctx.WindowHwnd);
+            if (roots.Count > 0)
             {
-                var outcome = SelectorMatcher.TryMatch(selector, root, ctx);
+                var outcome = SelectorMatcher.TryMatch(selector, uiaBackend, roots, ctx);
                 if (outcome.Matched is { } matched)
                 {
                     var b = matched.Bounds;
@@ -207,12 +208,12 @@ public sealed class LiveTargetResolver(IUiaBackend uiaBackend, ITakeClock clock)
                     throw new RunnerException("STG2102", outcome.ErrorMessage!);
                 }
 
-                if (clock.Now >= deadline - 1e-9)
+                if (clock.Elapsed >= deadline - 1e-9)
                 {
-                    throw new RunnerException(outcome.ErrorCode ?? "STG2101", outcome.ErrorMessage ?? $"{description} not found");
+                    throw new RunnerException("STG2101", SelectorMatcher.DescribeNotFound(selector, uiaBackend, roots, ctx));
                 }
             }
-            else if (clock.Now >= deadline - 1e-9)
+            else if (clock.Elapsed >= deadline - 1e-9)
             {
                 throw new RunnerException("STG2101", $"Target window `{ctx.TargetWindowName ?? "app"}` UI Automation tree is not available for `{description}`");
             }

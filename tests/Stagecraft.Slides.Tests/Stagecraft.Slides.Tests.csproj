@@ -8,8 +8,16 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="ZXing.Net" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Stagecraft.Slides\Stagecraft.Slides.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Golden frames are read from the source tree so STAGECRAFT_UPDATE_GOLDENS=1 can rewrite them in place. -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>GoldenDirectory</_Parameter1>
+      <_Parameter2>$(MSBuildThisFileDirectory)Goldens</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 </Project>

@@ -6,10 +6,20 @@ using Stagecraft.Runner.Execution;
 
 namespace Stagecraft.Capture.Ffmpeg;
 
+/// <summary>
+/// A located <c>ffmpeg.exe</c>. <see cref="AvailableEncoders"/> holds the H.264 encoders whose real 1-frame test
+/// encode succeeded; <see cref="Yuv444Encoders"/> the ones that also accept <c>yuv444p</c> (null = unknown, use the
+/// built-in assumption); <see cref="ProbeErrors"/> the FFmpeg output of encoders that failed.
+/// </summary>
 public sealed record FfmpegInfo(
     string ExePath,
     string VersionString,
-    IReadOnlySet<string> AvailableEncoders);
+    IReadOnlySet<string> AvailableEncoders)
+{
+    public IReadOnlySet<string>? Yuv444Encoders { get; init; }
+
+    public IReadOnlyDictionary<string, string>? ProbeErrors { get; init; }
+}
 
 public interface IFfmpegProbeBackend
 {
@@ -18,6 +28,9 @@ public interface IFfmpegProbeBackend
     string? GetEnvironmentVariable(string name);
 
     string? ReadConfigFfmpegPath();
+
+    /// <summary>Identifies the ffmpeg build for the probe cache: a replaced exe is probed again.</summary>
+    DateTime GetLastWriteTimeUtc(string path) => DateTime.MinValue;
 
     (int ExitCode, string Stdout, string Stderr) RunProcess(string exePath, string arguments, int timeoutMs = 5000);
 }
@@ -28,23 +41,31 @@ public sealed class SystemFfmpegProbeBackend : IFfmpegProbeBackend
 
     public string? GetEnvironmentVariable(string name) => Environment.GetEnvironmentVariable(name);
 
-    public string? ReadConfigFfmpegPath()
+    public DateTime GetLastWriteTimeUtc(string path) => File.GetLastWriteTimeUtc(path);
+
+    /// <summary><c>%APPDATA%\fezcode\Stagecraft\settings.json</c>, shared with the Studio's settings.</summary>
+    public static string DefaultSettingsPath() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "fezcode", "Stagecraft", "settings.json");
+
+    public string? ReadConfigFfmpegPath() => ReadFfmpegPathFromSettings(DefaultSettingsPath());
+
+    /// <summary>Reads the <c>"ffmpegPath"</c> string of a settings file; null when absent or malformed.</summary>
+    public static string? ReadFfmpegPathFromSettings(string settingsPath)
     {
         try
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            if (string.IsNullOrEmpty(appData)) return null;
-            var configPath = Path.Combine(appData, "fezcode", "Stagecraft", "config.json");
-            if (!File.Exists(configPath)) return null;
-            using var doc = JsonDocument.Parse(File.ReadAllText(configPath));
-            if (doc.RootElement.TryGetProperty("ffmpeg", out var prop) && prop.ValueKind == JsonValueKind.String)
+            if (!File.Exists(settingsPath)) return null;
+            using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("ffmpegPath", out var prop)
+                && prop.ValueKind == JsonValueKind.String)
             {
                 return prop.GetString();
             }
         }
-        catch
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            // Ignore malformed config file
+            // A malformed settings file must not stop discovery; PATH is still tried.
         }
         return null;
     }
@@ -64,38 +85,33 @@ public sealed class SystemFfmpegProbeBackend : IFfmpegProbeBackend
         var stderrTask = proc.StandardError.ReadToEndAsync();
         if (!proc.WaitForExit(timeoutMs))
         {
-            try { proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
-            throw new RunnerException("STG2401", $"FFmpeg probe timed out after {timeoutMs} ms: {exePath}");
+            try { proc.Kill(entireProcessTree: true); } catch (InvalidOperationException) { /* already exited */ }
+            return (-1, "", $"FFmpeg timed out after {timeoutMs} ms: {exePath} {arguments}");
         }
         return (proc.ExitCode, stdoutTask.GetAwaiter().GetResult(), stderrTask.GetAwaiter().GetResult());
     }
 }
 
 /// <summary>
-/// Locates <c>ffmpeg.exe</c> (<c>--ffmpeg</c>, <c>STAGECRAFT_FFMPEG</c>, config, <c>PATH</c>),
-/// verifies version &gt;= 6.0, and probes available H.264 encoders (spec 02 §5.6).
+/// Locates <c>ffmpeg.exe</c> (<c>--ffmpeg</c>, <c>STAGECRAFT_FFMPEG</c>, <c>settings.json</c> <c>"ffmpegPath"</c>,
+/// <c>PATH</c>), verifies version &gt;= 6.0, and finds the H.264 encoders that really work on this machine with a
+/// 1-frame test encode each (spec 02 §5.6). Probe results are cached per exe path and file time.
 /// </summary>
-public sealed partial class FfmpegLocator(IFfmpegProbeBackend? backend = null)
+public sealed partial class FfmpegLocator
 {
-    readonly IFfmpegProbeBackend probe = backend ?? new SystemFfmpegProbeBackend();
+    readonly IFfmpegProbeBackend probe;
+    readonly FfmpegProbeCache cache;
 
-    static readonly string[] KnownEncoderNames =
-    [
-        "h264_nvenc",
-        "h264_amf",
-        "h264_qsv",
-        "libx264",
-    ];
+    public FfmpegLocator(IFfmpegProbeBackend? backend = null, FfmpegProbeCache? cache = null)
+    {
+        probe = backend ?? new SystemFfmpegProbeBackend();
+        // The process-wide cache is only safe for the real file system; fakes get their own.
+        this.cache = cache ?? (backend is null ? FfmpegProbeCache.Shared : new FfmpegProbeCache());
+    }
 
     public FfmpegInfo Locate(string? explicitPath = null)
     {
         var exePath = FindExecutable(explicitPath);
-        if (exePath is null)
-        {
-            throw new RunnerException(
-                "STG2401",
-                "FFmpeg >= 6.0 was not found. Pass --ffmpeg <path>, set STAGECRAFT_FFMPEG, or add ffmpeg.exe to PATH.");
-        }
 
         var (exitCode, stdout, stderr) = probe.RunProcess(exePath, "-version");
         var versionText = string.IsNullOrWhiteSpace(stdout) ? stderr : stdout;
@@ -110,29 +126,27 @@ public sealed partial class FfmpegLocator(IFfmpegProbeBackend? backend = null)
             throw new RunnerException("STG2401", $"FFmpeg >= 6.0 is required, but found: {firstLine}");
         }
 
-        var (_, encOut, encErr) = probe.RunProcess(exePath, "-hide_banner -encoders");
-        var combinedEnc = encOut + "\n" + encErr;
-        var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var encName in KnownEncoderNames)
+        var result = cache.GetOrProbe(exePath, probe.GetLastWriteTimeUtc(exePath), () => FfmpegEncoderProbe.Run(probe, exePath));
+        if (result.Working.Count == 0)
         {
-            if (combinedEnc.Contains(encName, StringComparison.OrdinalIgnoreCase))
-            {
-                available.Add(encName);
-            }
-        }
-        if (available.Count == 0)
-        {
-            available.Add("libx264");
+            var details = string.Join("; ", result.Errors.Select(kv => $"{kv.Key}: {kv.Value}"));
+            throw new RunnerException("STG2406", $"No working H.264 encoder in '{exePath}' (test encodes failed: {details}).");
         }
 
-        return new FfmpegInfo(exePath, firstLine, available);
+        return new FfmpegInfo(exePath, firstLine, result.Working)
+        {
+            Yuv444Encoders = result.Yuv444,
+            ProbeErrors = result.Errors,
+        };
     }
 
-    string? FindExecutable(string? explicitPath)
+    string FindExecutable(string? explicitPath)
     {
         if (!string.IsNullOrWhiteSpace(explicitPath))
         {
-            return probe.FileExists(explicitPath) ? explicitPath : null;
+            return probe.FileExists(explicitPath)
+                ? explicitPath
+                : throw new RunnerException("STG2401", $"FFmpeg was not found at the --ffmpeg path '{explicitPath}'.");
         }
 
         var envPath = probe.GetEnvironmentVariable("STAGECRAFT_FFMPEG");
@@ -160,13 +174,10 @@ public sealed partial class FfmpegLocator(IFfmpegProbeBackend? backend = null)
             }
         }
 
-        const string msysFallback = @"D:\Apps\msys64\mingw64\bin\ffmpeg.exe";
-        if (probe.FileExists(msysFallback))
-        {
-            return msysFallback;
-        }
-
-        return null;
+        throw new RunnerException(
+            "STG2401",
+            "FFmpeg >= 6.0 was not found. Pass --ffmpeg <path>, set STAGECRAFT_FFMPEG, set \"ffmpegPath\" in "
+            + "%APPDATA%\\fezcode\\Stagecraft\\settings.json, or add ffmpeg.exe to PATH.");
     }
 
     static bool IsVersionAtLeastSix(string versionLine)
@@ -178,12 +189,8 @@ public sealed partial class FfmpegLocator(IFfmpegProbeBackend? backend = null)
             return major >= 6;
         }
         // Git master builds ("ffmpeg version N-114200-g...") are modern builds
-        if (versionLine.Contains("ffmpeg version N-", StringComparison.OrdinalIgnoreCase)
-            || versionLine.Contains("ffmpeg version git-", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-        return false;
+        return versionLine.Contains("ffmpeg version N-", StringComparison.OrdinalIgnoreCase)
+               || versionLine.Contains("ffmpeg version git-", StringComparison.OrdinalIgnoreCase);
     }
 
     [GeneratedRegex(@"ffmpeg version\s+[nN]?(\d+)\.(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
