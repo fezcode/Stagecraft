@@ -55,6 +55,20 @@ public class OrchestratorAuditTests
         Assert.Equal("4:3", Assert.Single(result.Events.OfType<ErrorEvent>()).Src);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_recorded_window_is_brought_to_the_front_before_t0_as_a_best_effort(bool refused)
+    {
+        var rig = Create();
+        rig.Window.RefuseFocus = refused;
+
+        var result = await Run(rig, "target \"app\" { attach }\ncapture window \"app\"\nscene \"s\" {\n  wait 0.1s\n}\n");
+
+        Assert.Equal(TakeStatus.Complete, result.Status); // a refusal is logged, not fatal: presses check again
+        Assert.Contains("focus:app", rig.Window.Operations);
+    }
+
     [Fact]
     public async Task Wait_until_timeout_has_its_own_code_not_the_ambiguity_code()
     {

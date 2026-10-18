@@ -124,6 +124,20 @@ public sealed class Win32WindowController(IWindowInterop? interop = null, ITakeC
         }
     }
 
+    public PointerHit HitTest(PixelPoint screenPoint)
+    {
+        if (targets.Count == 0) return PointerHit.Unknown;
+        var (root, pid) = api.RootWindowAtPoint(screenPoint);
+        if (root == 0 && pid == 0) return PointerHit.Unknown;
+        foreach (var t in targets.Values)
+        {
+            // The target's own window, or any window of its process tree (menus, popups, dialogs it opened).
+            if (t.Hwnd == root || t.Pid == pid) return new PointerHit(true, t.Name, null);
+            if (t.RootLaunchedPid is { } launched && api.GetProcessTreePids(launched).Contains(pid)) return new PointerHit(true, t.Name, null);
+        }
+        return new PointerHit(true, null, api.ProcessNameOf(pid) ?? "another program");
+    }
+
     public async Task FocusAsync(string targetName, CancellationToken ct = default)
     {
         var t = GetManagedOrThrow(targetName);

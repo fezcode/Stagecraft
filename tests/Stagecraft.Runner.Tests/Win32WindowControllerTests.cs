@@ -119,6 +119,12 @@ public class Win32WindowControllerTests
         {
             Calls.Add($"kill_tree:{pid}");
         }
+
+        public (nint RootHwnd, int Pid) WindowOnTop { get; set; }
+
+        public (nint RootHwnd, int Pid) RootWindowAtPoint(PixelPoint screenPoint) => WindowOnTop;
+
+        public string? ProcessNameOf(int pid) => pid == 777 ? "ChatGPT" : null;
     }
 
     static BoundScript ParseScript(string text)
@@ -164,6 +170,36 @@ public class Win32WindowControllerTests
         Assert.Equal("0x2001", info.Hwnd);
         Assert.Equal(5001, info.Pid);
         Assert.Equal("C:/takes/take1/clockt-home", interop.LastLaunch?.Env?["CLOCKT_HOME"]);
+    }
+
+    [Fact]
+    public async Task Hit_test_tells_the_targets_windows_from_other_programs()
+    {
+        var script = ParseScript("""
+            target "clockt" {
+              launch r"D:\Apps\clockt\clockt.exe"
+              window title ~ "^clockt" process "clockt.exe"
+            }
+            """);
+        var interop = new FakeWindowInterop { NextLaunchedPid = 5000 };
+        interop.ProcessTrees[5000] = [5000, 5001, 5002];
+        interop.Windows.Add(new TopLevelWindowRecord(0x2001, "clockt", "AvaloniaWindow", "clockt.exe", null, null, 5001, new PixelRect(100, 100, 800, 600), 96));
+        var clock = new FakeClock();
+        clock.Start();
+        var controller = new Win32WindowController(interop, clock);
+        var point = new PixelPoint(300, 300);
+
+        Assert.False(controller.HitTest(point).Known); // no targets yet: nothing to protect
+        await controller.LaunchOrAttachAsync(script.Targets[0], _ => null);
+
+        interop.WindowOnTop = (0x2001, 5001);
+        Assert.Equal("clockt", controller.HitTest(point).Target);
+        interop.WindowOnTop = (0x3003, 5002); // a popup of a child process it launched
+        Assert.Equal("clockt", controller.HitTest(point).Target);
+        interop.WindowOnTop = (0x9009, 777);
+        Assert.Equal(new Stagecraft.Runner.Abstractions.PointerHit(true, null, "ChatGPT"), controller.HitTest(point));
+        interop.WindowOnTop = (0, 0);
+        Assert.False(controller.HitTest(point).Known);
     }
 
     [Fact]

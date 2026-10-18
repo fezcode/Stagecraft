@@ -190,6 +190,20 @@ public sealed class RunOrchestrator(
                 targetMetas.Add(new TargetMetadata(target.Name, winInfo.ExePath, winInfo.FileVersion, winInfo.Pid,
                     winInfo.Title, winInfo.ClassName, winInfo.Bounds.ToArray(), winInfo.Dpi));
             }
+
+            // The recorded window starts in front, before t0: presses need it on top (and are checked again before
+            // each one), and raising it later would cost a repaint right where the take begins. Best effort only.
+            if (ctx.CaptureTargetName is { } front && windowController.GetWindowState(front) is not null)
+            {
+                try
+                {
+                    await windowController.FocusAsync(front, ct).ConfigureAwait(false);
+                }
+                catch (RunnerException ex) when (ex.Code == "STG2203")
+                {
+                    ctx.LogLine($"could not bring `{front}` to the front before recording; presses check again ({ex.Message})");
+                }
+            }
             options.OnPhase?.Invoke(RunPhases.Ready);
 
             var capWin = ctx.CaptureTargetName is { } capName ? windowController.GetWindowState(capName) : null;

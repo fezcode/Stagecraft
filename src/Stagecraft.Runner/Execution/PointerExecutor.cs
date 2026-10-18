@@ -59,6 +59,7 @@ public static class PointerExecutor
                 };
                 var hold = ctx.ScaleDuration(v.Has("hold") ? v.Get<double>("hold") : 0.02);
 
+                await EnsureTargetUnderCursorAsync(stmt, ctx, ct).ConfigureAwait(false);
                 await ClickOnceAsync(btn, hold, stepId, src, ctx, ct).ConfigureAwait(false);
                 if (stmt.Verb == "double-click")
                 {
@@ -78,6 +79,7 @@ public static class PointerExecutor
                     await GlideAsync(resolved.ScreenPoint, null, path, ease, stepId, src, ctx, ct).ConfigureAwait(false);
                 }
                 var btn = VirtualKeyMap.ParseButton(v.GetOrDefault<string>("button"));
+                await EnsureTargetUnderCursorAsync(stmt, ctx, ct).ConfigureAwait(false);
                 PressButton(btn, stepId, src, ctx);
                 await ctx.Clock.DelayAsync(ctx.ScaleDuration(0.02), ct).ConfigureAwait(false);
                 break;
@@ -108,6 +110,7 @@ public static class PointerExecutor
                 var hold = ctx.ScaleDuration(v.Has("hold") ? v.Get<double>("hold") : 0.0);
                 var moveDur = v.Has("duration") ? v.Get<double>("duration") : (double?)null;
 
+                await EnsureTargetUnderCursorAsync(stmt, ctx, ct).ConfigureAwait(false);
                 PressButton(MouseButton.Left, stepId, src, ctx);
                 if (pauseBefore > 0) await ctx.Clock.DelayAsync(pauseBefore, ct).ConfigureAwait(false);
 
@@ -143,6 +146,7 @@ public static class PointerExecutor
                 // The binder gives a bare number and `120px` the same Coord unit, so the syntax tells them apart:
                 // a bare number counts wheel notches (spec 01 §7.1).
                 var inPixels = stmt.Syntax.Terms.Any(t => t is Stagecraft.Lang.Syntax.UnitTerm { Kind: Stagecraft.Lang.Syntax.UnitKind.Dimension });
+                await EnsureTargetUnderCursorAsync(stmt, ctx, ct).ConfigureAwait(false);
                 await ScrollAsync(dir, amount.Value, inPixels, dur, stepId, src, ctx, ct).ConfigureAwait(false);
                 break;
             }
@@ -249,6 +253,40 @@ public static class PointerExecutor
                 Sy = sample.Point.Y,
             });
         }
+    }
+
+    /// <summary>
+    /// A press goes to whatever window is on top at the cursor, so before every press (and wheel step) the window
+    /// there must belong to one of the run's targets. A covered target is brought to the front once; if something
+    /// else is still on top the press is not sent (STG2208): the run never clicks into a window it does not drive.
+    /// Scripts without targets (raw screen coordinates) are not checked.
+    /// </summary>
+    internal static async Task EnsureTargetUnderCursorAsync(BoundStatement stmt, RunnerExecutionContext ctx, CancellationToken ct)
+    {
+        var pos = ctx.Input.GetCursorPosition();
+        var hit = ctx.WindowController.HitTest(pos);
+        if (!hit.Known || hit.Target is not null) return;
+        var name = stmt.Values.GetOrDefault<Stagecraft.Lang.Syntax.StringLiteral>("in") is { } lit ? ctx.Interpolate(lit) : ctx.CaptureTargetName;
+        if (name is not null && ctx.WindowController.GetWindowState(name) is not null)
+        {
+            ctx.LogLine($"`{name}` is covered by {hit.Covering} at ({pos.X}, {pos.Y}); bringing it to the front before the press");
+            try
+            {
+                await ctx.WindowController.FocusAsync(name, ct).ConfigureAwait(false);
+            }
+            catch (RunnerException)
+            {
+                // Checked again below; the error names what is in the way.
+            }
+            await ctx.Clock.DelayAsync(0.05, ct).ConfigureAwait(false);
+            hit = ctx.WindowController.HitTest(pos);
+            if (!hit.Known || hit.Target is not null) return;
+        }
+        throw new RunnerException(
+            "STG2208",
+            $"The press was not sent: at ({pos.X}, {pos.Y}) the window on top belongs to {hit.Covering}, not to {(name is null ? "a target of this run" : $"`{name}`")}. "
+            + "Stagecraft never clicks into a window the run does not drive. Bring the target to the front or move the other window, then retry.",
+            stmt.Span);
     }
 
     static async Task ClickOnceAsync(MouseButton btn, double holdSeconds, string stepId, string src, RunnerExecutionContext ctx, CancellationToken ct)

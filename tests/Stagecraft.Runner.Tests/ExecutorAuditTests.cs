@@ -70,6 +70,45 @@ public class ExecutorAuditTests
     }
 
     [Fact]
+    public async Task A_click_on_a_covered_target_is_not_sent_and_fails_with_STG2208()
+    {
+        var h = await CreateAsync("target \"app\" { attach }\nscene \"s\" {\n  click (10, 10)\n}\n");
+        h.Window.Hit = _ => new PointerHit(true, null, "ChatGPT");
+
+        var ex = await Assert.ThrowsAsync<RunnerException>(() => PointerExecutor.ExecuteAsync(First(h), "s1", h.Ctx, CancellationToken.None));
+
+        Assert.Equal("STG2208", ex.Code);
+        Assert.Contains("ChatGPT", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("focus:app", h.Window.Operations); // it tried to bring the target forward first
+        Assert.DoesNotContain(h.Input.Events, e => e.Kind == InjectedInputKind.MouseDown);
+    }
+
+    [Fact]
+    public async Task A_covered_target_is_brought_to_the_front_and_then_clicked()
+    {
+        var h = await CreateAsync("target \"app\" { attach }\nscene \"s\" {\n  click (10, 10)\n}\n");
+        h.Window.Hit = _ => h.Window.Operations.Contains("focus:app") ? new PointerHit(true, "app", null) : new PointerHit(true, null, "ChatGPT");
+
+        await PointerExecutor.ExecuteAsync(First(h), "s1", h.Ctx, CancellationToken.None);
+
+        Assert.Contains("focus:app", h.Window.Operations);
+        Assert.Single(h.Input.Events, e => e.Kind == InjectedInputKind.MouseDown);
+    }
+
+    [Fact]
+    public async Task A_drag_never_presses_on_another_program()
+    {
+        var h = await CreateAsync("target \"app\" { attach }\nscene \"s\" {\n  drag from (10, 10) to (200, 10)\n}\n");
+        h.Window.Hit = _ => new PointerHit(true, null, "Explorer");
+        h.Window.RefuseFocus = true;
+
+        var ex = await Assert.ThrowsAsync<RunnerException>(() => PointerExecutor.ExecuteAsync(First(h), "s1", h.Ctx, CancellationToken.None));
+
+        Assert.Equal("STG2208", ex.Code);
+        Assert.DoesNotContain(h.Input.Events, e => e.Kind == InjectedInputKind.MouseDown);
+    }
+
+    [Fact]
     public async Task Keys_do_not_refocus_a_window_that_is_already_foreground()
     {
         var h = await CreateAsync("target \"app\" { attach }\nscene \"s\" {\n  keys enter\n}\n");

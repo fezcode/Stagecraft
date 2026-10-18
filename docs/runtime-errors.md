@@ -32,6 +32,7 @@ Exit codes: 1 script or usage error, 2 runtime failure, 3 aborted, 4 environment
 | STG2204 | error | 2 | The target runs elevated (Administrator) and Stagecraft does not; Windows (UIPI) blocks input into it. |
 | STG2205 | error | 2 | A `run "…" wait` command exited with a non-zero code (its output is in run.log). |
 | STG2207 | error | 2 | `close` on a window the run attached to: Stagecraft only closes what it launched. |
+| STG2208 | error | 2 | A press or scroll was not sent because another program's window was on top at the cursor, even after bringing the target to the front. Checked before every press, never before a release; scripts without targets are not checked. Move the other window or click the target once, then retry. |
 | STG2299 | error | 3 | The run was aborted: panic hotkey (Ctrl+Alt+Pause) or Ctrl+C, human interference with `on-interference abort` (or "abort" at the pause prompt), a declined preflight, an `abort`/closed stdin under `--ipc`, or cancellation by the caller. Held buttons and keys are released and logged as `pointer.up`/`key.up`. |
 
 ## Environment: FFmpeg, capture, displays (24xx) — exit 4

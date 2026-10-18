@@ -72,6 +72,11 @@ public interface IWindowInterop
     bool WaitForProcessExit(int pid, int timeoutMs);
 
     void KillProcessTree(int pid);
+
+    /// <summary>The top-level window a press at the point would reach, and its process (0, 0 when unknown).</summary>
+    (nint RootHwnd, int Pid) RootWindowAtPoint(PixelPoint screenPoint) => (0, 0);
+
+    string? ProcessNameOf(int pid) => null;
 }
 
 public sealed partial class Win32WindowInterop : IWindowInterop

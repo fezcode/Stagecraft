@@ -220,6 +220,11 @@ public sealed class FakeWindowController : IWindowController
 
     public bool IsForeground(string targetName) => ForegroundCheck(targetName);
 
+    /// <summary>What is on top at a screen point (default: unknown, so presses are not checked).</summary>
+    public Func<PixelPoint, PointerHit> Hit { get; set; } = _ => PointerHit.Unknown;
+
+    public PointerHit HitTest(PixelPoint screenPoint) => Hit(screenPoint);
+
     public Task<WindowStateInfo> LaunchOrAttachAsync(TargetDecl target, Func<string, string?> interpolate, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(target);

@@ -4,6 +4,15 @@ using Stagecraft.Timeline;
 
 namespace Stagecraft.Runner.Abstractions;
 
+/// <summary>
+/// Who owns the window on top at a screen point: one of the run's targets (<see cref="Target"/>), another program
+/// (<see cref="Covering"/>), or unknown when the controller cannot tell (no targets, fakes).
+/// </summary>
+public sealed record PointerHit(bool Known, string? Target, string? Covering)
+{
+    public static PointerHit Unknown { get; } = new(false, null, null);
+}
+
 public sealed record WindowStateInfo(
     string TargetName,
     string? Hwnd,
@@ -42,6 +51,9 @@ public interface IWindowController
 
     /// <summary>True when the target's window is the foreground window (checked before keyboard input, spec 02 §5.3).</summary>
     bool IsForeground(string targetName) => true;
+
+    /// <summary>Which window a press at <paramref name="screenPoint"/> would reach (checked before every press).</summary>
+    PointerHit HitTest(PixelPoint screenPoint) => PointerHit.Unknown;
 }
 
 /// <summary>Evaluates <see cref="Condition"/> expressions for <c>wait until</c> and <c>ready when</c> (spec 01 §7.5).</summary>
