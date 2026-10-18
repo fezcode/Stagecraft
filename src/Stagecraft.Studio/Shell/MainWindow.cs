@@ -75,7 +75,7 @@ public sealed class MainWindow : Window
         dialogs = new DialogHost(root);
         Content = dialogs;
         Chrome.KeepInsideScreen(this, dialogs);
-        Renders = new RenderQueue(() => Tools.FindStagecraft());
+        Renders = new RenderQueue(() => Tools.FindStagecraft(), () => Tools.FindFfmpeg(session.Settings.FfmpegPath));
         Preview = new FramePreview(() => Tools.FindFfmpeg(session.Settings.FfmpegPath));
 
         session.Changed += () => Dispatcher.UIThread.Post(Refresh);

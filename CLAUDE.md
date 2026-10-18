@@ -38,23 +38,30 @@ zooms, keycast, captions, effects, animated hero slides). A desktop Studio (Aval
   rawvideo stdin pipe, `Win32WindowCaptureBackend` window-only/monitor/region capture with OS cursor excluded,
   `PreflightSnapshot` zero-dependency PNG writer, and `CaptureSession`), plus CLI commands `stagecraft run` and
   `stagecraft takes [--json]`.
+- Runner/Capture/IPC were hardened on 2026-10-18: `--ipc` for the Studio (`docs/ipc-protocol.md`), runtime codes in
+  `docs/runtime-errors.md`, Windows.Graphics.Capture (window-only; never widens the capture), the panic key and hooks
+  armed in every run. 734 tests pass with `--filter "Category!=RealScreen"`.
 - **Plan 1e is implemented** (merged to `main`): `samples/TargetApp` Avalonia fixture with `[Category=RealScreen]` tests,
   `SelectorProposer` and `SidecarMarkerFileEditor` (`stagecraft pick`), and `PlainRenderer` (`stagecraft render --plain`).
-- **Phase 2 (`Stagecraft.Render`) is implemented** (merged to `main`): direction-aware vector cursor renderer (11 styles,
-  EMA velocity smoothing, `atan2` tilt, click/hold scale, trail), critically-damped `CameraSolver` (`zoom to`, `follow cursor`,
-  `auto-zoom`, `pan`, `shake`, `spotlight`), `EdlCompiler` (`cut`, `speed`, `freeze`, `skip`, `trim`, `loop`, 22 transitions),
-  `KeycastRenderer`, `CaptionCalloutRenderer`, `OverlayDirectiveRenderer`, `BackgroundFrameComposer`, `PostProcessEffects`,
-  `ThemePresetLoader`, `RenderCache`, and full `stagecraft render` pipeline (`mp4`, `webm`, `gif`, `frames`, `--preview`,
-  `--thumbnail`).
-- **Phase 3 (`Stagecraft.Slides`) is implemented** (merged to `main`): `SlideParser`, 12 layouts (`hero`, `title`, `feature`,
-  `split`, `steps`, `grid`, `code`, `quote`, `stats`, `timeline`, `end`, `blank`), `SlideAnimationEngine` (enter/emphasis/exit,
-  `by word`/`by char`/`by line` text stagger, `count from`), `SlideMorpher` (`id:` element matching + interpolation),
-  `SlideCompositor`, `SlideExporter`, and `stagecraft slides`.
-- **Phase 4 (`Stagecraft.Studio`) is implemented** (merged to `main`): Avalonia desktop studio with `StudioProject`,
-  `EditorViewModel` (live diagnostics, quick fixes, completions, hover docs, formatter, outline), `TimelineViewModel`
-  (single-source-of-truth write-back to `.stage` for render directives, drift detection), `PreviewViewModel` (live
-  SkiaSharp frame preview with preset switching), `PickerViewModel`, `RunControlsViewModel` (self-capture guard),
-  `RenderQueueViewModel`, and `MainWindow` tested via `Avalonia.Headless.XUnit`.
+- **Phase 2 (`Stagecraft.Render`) was rebuilt on 2026-10-18** (see `docs/renderer.md`): `DirectiveReader` maps the
+  runner's directive events (checked against the language catalog), `TakeIndex` indexes events by time, streaming
+  `FfmpegVideoFrameSource` (bounded ring, `-ss` seeks), `CameraSimulator`/`CameraMove`/`AutoZoomPlanner`,
+  `EdlTimeline` (cuts, speed ramps, inserted slides, 22 live transitions, hidden scenes, chapters, poster; time ranges
+  come from `--scene`/`--from`/`--to`), `CursorLibrary` + `MiniSvg` (11 vector cursors and custom SVG), `KeycastTrack`,
+  `CaptionRenderer`, `CalloutRenderer`, `EmphasisRenderer`, `RedactionRenderer` (follows tracked rects),
+  `GlobalEffects`, `Backdrop`/`FrameLayout`, presets and themes from JSON (`RenderPreset.Resolve`, `RenderTheme.Load`,
+  `RenderAssets`), parallel order-preserving `RenderWorker`s, 10 golden frames. `render --progress json` puts only
+  JSON lines on stdout; closing stdin or Ctrl+C cancels (exit 3, partial output deleted). There is no render cache.
+- **Phase 3 (`Stagecraft.Slides`) was rebuilt on 2026-10-18**: one slide grammar for both parse paths, canvas-scaled
+  design tokens, HarfBuzz text layout, keyframed animation tracks, real QR codes (QRCoder), bundled Lucide/Phosphor
+  icons (Svg.Skia), Lottie (Skottie), morphing, 72 golden frames. Video inside slides is a poster placeholder.
+- **Phase 4 (`Stagecraft.Studio`) was rebuilt on 2026-10-18** (the first version was a mock): Avalonia 12, Airlift-style
+  custom chrome and sidebar (`Design/`: `Palette`/`Tokens` publish `Stagecraft.<Token>` brushes, `Ui` builders, `Chrome`),
+  pages in `Pages/` (Welcome, Script, Takes, Renders, Settings), `Editor/StageEditor` (AvaloniaEdit + the TextMate
+  grammar, problem underlines, run-line highlight) and `Editor/TimelineView`, and `Workspace/` (project, document,
+  debounced analysis, settings, `TimelineModel`, `FramePreview` via FFmpeg). The Studio never injects input: runs go
+  through `stagecraft <mode> --ipc` (`RunService`) and renders through `stagecraft render --progress json`
+  (`RenderQueue`). `--settings <file>` keeps screenshots and demos out of the real settings file.
 
 ## Owner preferences learned (from the clockt project)
 

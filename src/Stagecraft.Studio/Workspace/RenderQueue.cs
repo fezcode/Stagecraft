@@ -33,8 +33,13 @@ public sealed class RenderQueue
     readonly List<RenderJob> jobs = [];
     readonly Lock gate = new();
     readonly Func<string?> locateCli;
+    readonly Func<string?> locateFfmpeg;
 
-    public RenderQueue(Func<string?> locateCli) => this.locateCli = locateCli;
+    public RenderQueue(Func<string?> locateCli, Func<string?>? locateFfmpeg = null)
+    {
+        this.locateCli = locateCli;
+        this.locateFfmpeg = locateFfmpeg ?? (() => null);
+    }
 
     public IReadOnlyList<RenderJob> Jobs
     {
@@ -52,10 +57,12 @@ public sealed class RenderQueue
         return Path.Combine(project.OutputDirectory, $"{take.Name}-{preset}{ext}");
     }
 
-    public static IReadOnlyList<string> Arguments(RenderJob job)
+    public static IReadOnlyList<string> Arguments(RenderJob job, string? ffmpeg = null)
     {
         ArgumentNullException.ThrowIfNull(job);
-        return ["render", job.Take.Directory, "--preset", job.Preset, "--format", job.Format, "--out", job.Output, "--progress", "json"];
+        List<string> args = ["render", job.Take.Directory, "--preset", job.Preset, "--format", job.Format, "--out", job.Output, "--progress", "json"];
+        if (ffmpeg is not null) args.AddRange(["--ffmpeg", ffmpeg]);
+        return args;
     }
 
     public RenderJob Enqueue(TakeItem take, string preset, string format, string output)
@@ -119,7 +126,7 @@ public sealed class RenderQueue
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
-            foreach (var a in Arguments(job)) info.ArgumentList.Add(a);
+            foreach (var a in Arguments(job, locateFfmpeg())) info.ArgumentList.Add(a);
             using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start stagecraft.exe.");
             job.Process = process;
             Changed?.Invoke();
@@ -154,7 +161,7 @@ public sealed class RenderQueue
             lock (gate)
             {
                 job.State = process.ExitCode == 0 ? RenderJobState.Done
-                    : job.State == RenderJobState.Running && job.Message is null && process.ExitCode == 130 ? RenderJobState.Cancelled
+                    : process.ExitCode == 3 ? RenderJobState.Cancelled
                     : RenderJobState.Failed;
                 if (job.State == RenderJobState.Failed) job.Message ??= lastError.Length > 0 ? lastError : $"stagecraft render exited with code {process.ExitCode}.";
             }

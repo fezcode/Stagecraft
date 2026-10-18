@@ -1,6 +1,10 @@
 namespace Stagecraft.Studio.Workspace;
 
-public sealed record ScriptTemplate(string Id, string Name, string Description, string Text);
+public sealed record ScriptTemplate(string Id, string Name, string Description, string Text)
+{
+    /// <summary>Always <c>\n</c>, whatever line endings the source file was checked out with.</summary>
+    public string Text { get; } = Text.ReplaceLineEndings("\n");
+}
 
 /// <summary>Starting points for a new script (spec 05 §4.1). Each one checks clean; tests keep it that way.</summary>
 public static class ScriptTemplates
