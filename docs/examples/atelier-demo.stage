@@ -1,0 +1,105 @@
+# Atelier showcase: a particle title, key-point cards, then the real app browsing, zooming and rotating a
+# generated art gallery (no personal pictures anywhere on screen).
+
+title  "Atelier — see every pixel"
+output "out/atelier-demo.mp4"
+canvas 1920x1080 fps 60
+use preset "screen-studio"
+theme "midnight"
+cursor arrow-neon size 1.1 tilt on ripple on trail on
+
+target "atelier" {
+  launch r"D:\Workhammer\Atelier\Publish\Atelier.exe" args r"D:\Workhammer\stagecraft-demos\atelier\Gallery\01-aurora.png" cwd r"D:\Workhammer\stagecraft-demos\atelier\Gallery"
+  window title ~ "Atelier" process "Atelier.exe"
+  place on 2 at (480, 213) size 1600x960
+  ready when window "~Atelier" open timeout 20s
+  close on finish
+}
+capture window "atelier"
+
+scene "Intro" {
+  slide hero 3.2s transition zoom-blur {
+    kicker "Atelier 0.7.1"
+    title "See every pixel."
+    subtitle "A calm, fast image and SVG viewer for Windows."
+    background particles warp count 70
+  }
+  slide cards 4.4s transition push-left {
+    kicker "Why Atelier"
+    title "Built for looking"
+    background particles constellation
+    group { icon lucide:"zap" ; title "Instant." ; body "GPU rendering and buttery zoom." }
+    group { icon lucide:"layers" ; title "Every format." ; body "HEIC, AVIF, JPEG XL, SVG and 30 more." }
+    group { icon lucide:"shield-check" ; title "Private." ; body "Strip EXIF and C2PA in one click." }
+  }
+}
+
+scene "Browse" transition fade 0.4s {
+  keycast on style pill
+  effect click-pulse
+  move to (50%, 58%) 0.9s
+  together {
+    caption "Arrow keys flip through the folder" 3.6s
+    sequence {
+      wait 700ms
+      keys right
+      wait 1.1s
+      keys right
+      wait 1.1s
+      keys right
+    }
+  }
+  wait 600ms
+}
+
+scene "Zoom" transition fade 0.3s {
+  together {
+    caption "Zoom right into the detail" 3s
+    sequence {
+      keys ctrl+equals ctrl+equals ctrl+equals gap 450ms
+      wait 300ms
+      zoom punch (50%, 50%) 1.35x hold 1.2s
+    }
+  }
+  wait 600ms
+  keys ctrl+0
+  wait 900ms
+}
+
+scene "Vectors" transition fade 0.3s {
+  keys right
+  wait 900ms
+  together {
+    caption "SVGs stay razor sharp at any zoom" 3.4s
+    zoom drift 1.12x 3.5s
+    keys ctrl+equals ctrl+equals ctrl+equals ctrl+equals gap 420ms
+  }
+  wait 600ms
+  keys ctrl+0
+  wait 900ms
+}
+
+scene "Rotate" transition fade 0.3s {
+  keys right
+  wait 800ms
+  together {
+    caption "R rotates. Nothing is written until you save." 3.6s
+    sequence {
+      keys r
+      wait 900ms
+      keys r
+      wait 900ms
+      zoom pulse 1.06x
+      keys shift+r shift+r gap 700ms
+    }
+  }
+  wait 900ms
+}
+
+scene "Outro" transition fade 0.4s {
+  slide end 3.4s {
+    title "Atelier"
+    subtitle "Free and open source"
+    background particles burst
+  }
+}

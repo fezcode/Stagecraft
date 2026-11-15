@@ -1,0 +1,81 @@
+# Stagecraft, filmed by Stagecraft: the Studio opens the Atelier demo project and walks through its script,
+# the take it recorded and the render it produced. Settings go to a throwaway file, never the real one.
+
+title  "Stagecraft — demos as code"
+output "out/stagecraft-demo.mp4"
+canvas 1920x1080 fps 60
+use preset "screen-studio"
+theme "midnight"
+cursor arrow-neon size 1.1 tilt on ripple on trail on
+
+target "studio" {
+  launch r"D:\Workhammer\Stagecraft\dist\win-x64\Stagecraft.Studio.exe" args r"D:\Workhammer\stagecraft-demos\atelier --settings D:\Workhammer\stagecraft-demos\stagecraft\studio-demo.json" cwd r"D:\Workhammer\stagecraft-demos\stagecraft"
+  window title ~ "Stagecraft Studio" process "Stagecraft.Studio.exe"
+  place on 2 at (480, 213) size 1600x960
+  ready when window "~Stagecraft Studio" open timeout 30s
+  close on finish
+}
+capture window "studio"
+
+scene "Intro" {
+  slide hero 3.2s transition zoom-blur {
+    kicker "Made with Stagecraft"
+    title "Demos as code."
+    subtitle "Write the demo once. Re-shoot it whenever the app changes."
+    background particles comets count 120
+  }
+  slide cards 4.4s transition push-left {
+    kicker "How it works"
+    title "Script. Record. Render."
+    background particles constellation
+    group { icon lucide:"file-code" ; label "Script" ; title "Write it" ; body "A .stage file drives the real app." }
+    group { icon lucide:"video" ; label "Record" ; title "Shoot it" ; body "Only the window, plus an exact event log." }
+    group { icon lucide:"sparkles" ; label "Render" ; title "Polish it" ; body "Zooms, cursor, captions and slides." }
+  }
+}
+
+scene "Script" transition fade 0.4s {
+  effect click-pulse
+  move to (55%, 40%) 0.9s
+  together {
+    caption "The script drives Atelier, the real app" 3.4s
+    sequence {
+      wait 500ms
+      zoom punch (55%, 38%) 1.5x 0.35s hold 2s
+    }
+  }
+  scroll (55%, 50%) down 6 1.2s
+  wait 1.2s
+}
+
+scene "Takes" transition fade 0.3s {
+  together {
+    caption "Every run is a take: the raw window and an event log" 3.4s
+    sequence {
+      click button:"Takes"
+      wait 1.4s
+      zoom pulse 1.06x
+    }
+  }
+  wait 1.2s
+}
+
+scene "Renders" transition fade 0.3s {
+  together {
+    caption "Change the look and render again, no new recording" 3.4s
+    sequence {
+      click button:"Renders"
+      wait 1.6s
+      zoom drift 1.08x 3s
+    }
+  }
+  wait 1.6s
+}
+
+scene "Outro" transition fade 0.4s {
+  slide end 3.4s {
+    title "Stagecraft"
+    subtitle "Scripted demo videos for Windows"
+    background particles burst
+  }
+}
