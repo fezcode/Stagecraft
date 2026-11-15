@@ -51,6 +51,11 @@ static class GoldenDecks
             Layout = "grid", DurationSeconds = 4,
             Elements = [E("title", "Built for long-running shells"), Group("lucide:zap", "Instant", "Nothing restarts."), Group("lucide:history", "History kept", "Scrollback survives."), Group("lucide:keyboard", "Keyboard first", "Every action has a chord."), Group("lucide:shield-check", "Isolated", "Own environment per pane.")],
         },
+        "cards" => new()
+        {
+            Layout = "cards", DurationSeconds = 4,
+            Elements = [E("title", "Why clockt"), Group("lucide:zap", "Fast.", "Opens in under a second."), Group("lucide:shield-check", "Private.", "Nothing leaves your machine."), Group("lucide:heart", "Free.", "No account, no ads.")],
+        },
         "code" => new()
         {
             Layout = "code", DurationSeconds = 4,

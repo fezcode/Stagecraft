@@ -161,7 +161,7 @@ public sealed class CursorTrack
     string StyleAt(double t, FractionalPoint pos, CursorConfig cfg)
     {
         var style = cfg.Style;
-        if (!autoCursor || style is "dot" or "ring" or "spotlight" or "custom") return style;
+        if (!autoCursor || CursorLibrary.FixedStyles.Contains(style)) return style;
         if (Inside(drags, t)) return "grabbing";
         if (Inside(typing, t)) return "ibeam";
         if (handOnHover && style.StartsWith("arrow", StringComparison.Ordinal))

@@ -30,8 +30,8 @@ static class PreRunPrompt
         var estLo = speed > 0 ? plan.Duration.Lo / speed : plan.Duration.Lo;
         var estHi = speed > 0 ? plan.Duration.Hi / speed : plan.Duration.Hi;
         var durationText = Math.Abs(estLo - estHi) < 0.05
-            ? $"{estLo.ToString("0.1", CultureInfo.InvariantCulture)}s"
-            : $"{estLo.ToString("0.1", CultureInfo.InvariantCulture)}–{estHi.ToString("0.1", CultureInfo.InvariantCulture)}s";
+            ? $"{estLo.ToString("0.0", CultureInfo.InvariantCulture)}s"
+            : $"{estLo.ToString("0.0", CultureInfo.InvariantCulture)}–{estHi.ToString("0.0", CultureInfo.InvariantCulture)}s";
 
         stdout.WriteLine($"Stagecraft {actionName} summary:");
         stdout.WriteLine($"  target(s):  {targetSummary}");

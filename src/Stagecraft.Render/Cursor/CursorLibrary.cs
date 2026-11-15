@@ -61,7 +61,14 @@ public static class CursorLibrary
 {
     /// <summary>Built-in styles (spec 03 §4.1).</summary>
     public static IReadOnlyList<string> BuiltInStyles { get; } =
-        ["arrow-modern", "arrow-classic", "arrow-mac", "hand", "grab", "grabbing", "ibeam", "crosshair", "dot", "ring", "spotlight"];
+        ["arrow-modern", "arrow-classic", "arrow-mac", "arrow-dark", "arrow-neon", "arrow-sharp", "hand", "grab", "grabbing", "ibeam",
+         "crosshair", "dot", "ring", "spotlight", "halo", "target", "magnifier", "pen", "move"];
+
+    /// <summary>
+    /// Styles the author picked for their own look: auto-cursor never swaps them for grabbing, I-beam or hand.
+    /// </summary>
+    public static IReadOnlySet<string> FixedStyles { get; } = new HashSet<string>(StringComparer.Ordinal)
+        { "dot", "ring", "spotlight", "halo", "target", "magnifier", "pen", "move", "custom" };
 
     static readonly ConcurrentDictionary<string, CursorArt> Cache = new(StringComparer.OrdinalIgnoreCase);
 

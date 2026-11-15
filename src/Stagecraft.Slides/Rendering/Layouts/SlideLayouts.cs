@@ -11,7 +11,7 @@ namespace Stagecraft.Slides.Rendering.Layouts;
 public static class SlideLayouts
 {
     public static IReadOnlyList<string> Names { get; } =
-        ["hero", "title", "feature", "split", "steps", "grid", "code", "quote", "stats", "timeline", "end", "blank"];
+        ["hero", "title", "feature", "split", "steps", "grid", "cards", "code", "quote", "stats", "timeline", "end", "blank"];
 
     public static SlideScene Build(SlideDefinition slide, SlideTheme theme)
     {
@@ -35,6 +35,7 @@ public static class SlideLayouts
                 case "steps": SequenceLayouts.Steps(b); break;
                 case "timeline": SequenceLayouts.Timeline(b); break;
                 case "grid": SequenceLayouts.Grid(b); break;
+                case "cards": CardsLayout.Build(b); break;
                 case "code": CodeQuoteLayouts.Code(b); break;
                 case "quote": CodeQuoteLayouts.Quote(b); break;
                 case "stats": StatsEndLayouts.Stats(b); break;

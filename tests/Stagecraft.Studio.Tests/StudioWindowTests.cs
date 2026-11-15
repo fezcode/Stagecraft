@@ -55,6 +55,26 @@ public sealed class StudioWindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void Every_caption_button_draws_its_glyph_including_the_flat_minimize_line()
+    {
+        var window = Show(NewSession());
+        foreach (var name in new[] { "Minimize", "Maximize", "Close" })
+        {
+            var glyph = (Avalonia.Controls.Shapes.Path)ButtonNamed(window, name).Content!;
+            var bounds = glyph.RenderedGeometry?.Bounds ?? default;
+            Assert.True(bounds.Width > 0 && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height),
+                $"{name} glyph renders nothing: {bounds}");
+            Assert.True(bounds.Right <= glyph.Bounds.Width + 0.5, $"{name} glyph spills out of its box: {bounds}");
+        }
+    }
+
+    [AvaloniaFact]
+    public void The_key_cards_template_is_offered()
+    {
+        Assert.Contains(ScriptTemplates.All, t => t.Id == "key-cards");
+    }
+
+    [AvaloniaFact]
     public void Creating_a_project_from_a_template_opens_its_script_in_the_editor()
     {
         var window = Show(NewSession());

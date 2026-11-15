@@ -38,6 +38,22 @@ static partial class Catalog
             SubVerb = "by", Positionals = [Req("scale", ValueType.Scale), Dur()], Options = [Req("around", ValueType.Target), ease],
             Estimate = Estimates.DurationOr(0.8), Summary = "Zoom by a factor around a point",
         };
+        yield return new("zoom", R, Ctx.Script)
+        {
+            SubVerb = "punch", Positionals = [Req("rect", ValueType.Rect), A("scale", ValueType.Scale), Dur()],
+            Options = [Dur("hold"), ease], Estimate = Estimates.DurationOr(0.3),
+            Summary = "Snap zoom onto a target with a small overshoot, hold (default 1 s), then zoom back out",
+        };
+        yield return new("zoom", R, Ctx.Script)
+        {
+            SubVerb = "drift", Positionals = [A("scale", ValueType.Scale), Dur()], Options = [A("around", ValueType.Target), ease],
+            Blocks = false, Summary = "Slow Ken Burns push (default 1.12x over 6 s) that runs while the script continues",
+        };
+        yield return new("zoom", R, Ctx.Script)
+        {
+            SubVerb = "pulse", Positionals = [A("scale", ValueType.Scale), Dur()], Options = [A("at", ValueType.Target)],
+            Blocks = false, Summary = "Quick zoom bump that returns by itself (default 1.08x, 0.45 s, at the cursor)",
+        };
         yield return new("follow", R, Ctx.Script)
         {
             SubVerb = "cursor", Positionals = [A("scale", ValueType.Scale)], Options = [A("deadzone", ValueType.Percent), Dur("lag")],

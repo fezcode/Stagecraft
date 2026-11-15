@@ -22,6 +22,9 @@ public static class DirectiveReader
         CursorScaleWithZoom = N.Arg(N.Cursor, "scale-with-zoom"), CursorFade = N.Arg(N.CursorHide, "fade"),
         ZoomScale = N.Arg(N.ZoomTo, "scale"), ZoomEase = N.Arg(N.ZoomTo, "ease"), ZoomHold = N.Arg(N.ZoomTo, "hold"),
         ZoomByScale = N.Arg(N.ZoomBy, "scale"), ZoomByAround = N.Arg(N.ZoomBy, "around"), PanTo = N.Arg(N.Pan, "to"),
+        PunchScale = N.Arg(N.ZoomPunch, "scale"), PunchHold = N.Arg(N.ZoomPunch, "hold"), PunchEase = N.Arg(N.ZoomPunch, "ease"),
+        DriftScale = N.Arg(N.ZoomDrift, "scale"), DriftAround = N.Arg(N.ZoomDrift, "around"), DriftEase = N.Arg(N.ZoomDrift, "ease"),
+        PulseScale = N.Arg(N.ZoomPulse, "scale"), PulseAt = N.Arg(N.ZoomPulse, "at"),
         FollowScale = N.Arg(N.FollowCursor, "scale"), FollowDeadzone = N.Arg(N.FollowCursor, "deadzone"),
         FollowLag = N.Arg(N.FollowCursor, "lag"), ShakeAmount = N.Arg(N.Shake, "amount"),
         CaptionText = N.Arg(N.Caption, "text"), CaptionAt = N.Arg(N.Caption, "at"), CaptionStyle = N.Arg(N.Caption, "style"),
@@ -118,6 +121,35 @@ public static class DirectiveReader
                 Point = a.Point(ZoomByAround) ?? Box.FromArray(d.Rect)?.Center,
                 Ease = a.String(ZoomEase),
             });
+        }
+        else if (name == N.ZoomPunch)
+        {
+            // A punch is a fast zoom-to with a back-out overshoot, then a scheduled zoom-out after the hold. Expanding
+            // it here keeps the simulator's model (and auto-zoom's explicit-span rules) unchanged.
+            var punchIn = Dur(0.3);
+            var hold = Math.Max(0, a.Number(PunchHold) ?? 1.0);
+            r.Camera.Add(new CameraDirective(t, CameraKind.ZoomTo, punchIn)
+            {
+                Rect = Box.FromArray(d.Rect),
+                Point = d.Point is { Count: >= 2 } p ? new(p[0], p[1]) : null,
+                Scale = a.Number(PunchScale) ?? 1.8,
+                Ease = a.String(PunchEase) ?? "back-out",
+            });
+            r.Camera.Add(new CameraDirective(t + punchIn + hold, CameraKind.ZoomOut, 0.45) { Ease = a.String(PunchEase) });
+        }
+        else if (name == N.ZoomDrift)
+        {
+            r.Camera.Add(new CameraDirective(t, CameraKind.ZoomBy, Dur(6))
+            {
+                Scale = a.Number(DriftScale) ?? 1.12,
+                Point = a.Point(DriftAround),
+                Ease = a.String(DriftEase) ?? "smoothstep",
+            });
+        }
+        else if (name == N.ZoomPulse)
+        {
+            var scale = Math.Clamp(a.Number(PulseScale) ?? 1.08, 1, 3);
+            r.Pulses.Add(new PulseDirective(t, Math.Max(0.1, Dur(0.45)), scale, a.Point(PulseAt)));
         }
         else if (name == N.Pan)
         {

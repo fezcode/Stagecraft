@@ -115,6 +115,9 @@ Validated and logged by the runner, drawn by the renderer.
 | `zoom to` | `<rect>` `[<scale>x\|fit]` `[<duration>]` | `ease <easing>`, `hold` | Dramatic zoom onto a target or rect (`zoom <rect>` means `zoom to`) |
 | `zoom out` | `[<duration>]` | `ease <easing>` | Zoom back to the whole frame |
 | `zoom by` | `<scale>x` `[<duration>]` | `around <target>` (required), `ease <easing>` | Zoom by a factor around a point |
+| `zoom punch` | `<rect>` `[<scale>x]` `[<duration>]` | `hold <duration>`, `ease <easing>` | Snap zoom onto a target with a small overshoot, hold (default 1 s), then zoom back out |
+| `zoom drift` | `[<scale>x]` `[<duration>]` | `around <target>`, `ease <easing>` | Slow Ken Burns push (default 1.12x over 6 s) that runs while the script continues |
+| `zoom pulse` | `[<scale>x]` `[<duration>]` | `at <target>` | Quick zoom bump that returns by itself (default 1.08x, 0.45 s, at the cursor) |
 | `follow cursor` | `[<scale>x]` | `deadzone <percent>%`, `lag <duration>` | Camera tracks the cursor while zoomed |
 | `follow off` |  |  | Stop following the cursor |
 | `pan` | `[<duration>]` | `to <target>` (required), `ease <easing>` | Move the camera to a target |
@@ -189,9 +192,9 @@ Inside `slide … { … }`. Phase 1 checks element names; arguments are kept for
 | path | `arc` `human` `straight` |
 | mouse button | `left` `middle` `right` |
 | theme colour | `accent` `danger` `ink` `muted` `paper` `success` |
-| cursor style | `arrow-classic` `arrow-mac` `arrow-modern` `crosshair` `custom` `dot` `grab` `grabbing` `hand` `ibeam` `ring` `spotlight` |
+| cursor style | `arrow-classic` `arrow-dark` `arrow-mac` `arrow-modern` `arrow-neon` `arrow-sharp` `crosshair` `custom` `dot` `grab` `grabbing` `halo` `hand` `ibeam` `magnifier` `move` `pen` `ring` `spotlight` `target` |
 | transition | `cut` `dip-to-black` `dip-to-color` `fade` `iris` `morph` `push-down` `push-left` `push-right` `push-up` `slide-down` `slide-left` `slide-right` `slide-up` `whip-pan` `wipe-down` `wipe-left` `wipe-right` `wipe-up` `zoom-blur` `zoom-in` `zoom-out` |
-| effect | `auto-zoom` `background` `color-grade` `film-grain` `frame` `letterbox` `motion-blur` `progress-bar` `vignette` `watermark` |
+| effect | `auto-zoom` `background` `click-pulse` `color-grade` `film-grain` `frame` `letterbox` `motion-blur` `progress-bar` `vignette` `watermark` |
 | caption style | `bubble` `lower-third` `subtitle` `tag` |
 | callout side | `auto` `bottom` `left` `right` `top` |
 | keycast style | `bar` `minimal` `pill` |
@@ -199,7 +202,7 @@ Inside `slide … { … }`. Phase 1 checks element names; arguments are kept for
 | highlight style | `box` `glow` `ring` `underline` |
 | redact style | `bar` `blur` `pixelate` |
 | annotation style | `clean` `hand-drawn` |
-| slide layout | `blank` `code` `end` `feature` `grid` `hero` `quote` `split` `stats` `steps` `timeline` `title` |
+| slide layout | `blank` `cards` `code` `end` `feature` `grid` `hero` `quote` `split` `stats` `steps` `timeline` `title` |
 | control type | `AppBar` `Button` `Calendar` `CheckBox` `ComboBox` `Custom` `DataGrid` `DataItem` `Document` `Edit` `Group` `Header` `HeaderItem` `Hyperlink` `Image` `List` `ListItem` `Menu` `MenuBar` `MenuItem` `Pane` `ProgressBar` `RadioButton` `ScrollBar` `SemanticZoom` `Separator` `Slider` `Spinner` `SplitButton` `StatusBar` `Tab` `TabItem` `Table` `Text` `Thumb` `TitleBar` `ToolBar` `ToolTip` `Tree` `TreeItem` `Window` |
 | anchor | `at` `bottom` `bottom-left` `bottom-right` `center` `header` `left` `middle` `right` `title` `top` `top-left` `top-right` |
 | icon set | `lucide` `phosphor` `svg` |

@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-hotspot="4,3" data-rotate="true" data-color="#ffffff">
+  <!-- Slim, pointed arrow without a tail: a minimal look for clean product demos. -->
+  <path d="M4 3 L22.5 14.6 L13.6 16.3 L9.4 25.4 Z" fill="currentColor" stroke="#111318" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>

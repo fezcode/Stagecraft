@@ -60,7 +60,7 @@ public static class SlideAnimationKinds
     public static IReadOnlySet<string> Entrances { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "fade", "rise", "drop", "slide-left", "slide-right", "scale-in", "pop", "blur-in", "wipe", "mask-reveal",
-        "typewriter", "scramble", "draw", "count-up", "flip", "none",
+        "typewriter", "scramble", "draw", "count-up", "flip", "swoop", "none",
     };
 
     public static IReadOnlySet<string> Emphases { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

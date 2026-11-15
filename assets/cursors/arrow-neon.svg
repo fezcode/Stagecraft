@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-hotspot="5,3" data-rotate="true" data-color="accent" data-shadow="false">
+  <!-- Accent-coloured arrow with a soft glow (stacked translucent strokes) and a bright core. -->
+  <g fill="none" stroke="currentColor" stroke-linejoin="round">
+    <path stroke-width="7" stroke-opacity="0.12" d="M5 3 L5 24 L10.6 19 L14.4 27.6 L17.8 26.1 L14.2 17.9 L21.4 17.9 Z"/>
+    <path stroke-width="4.4" stroke-opacity="0.22" d="M5 3 L5 24 L10.6 19 L14.4 27.6 L17.8 26.1 L14.2 17.9 L21.4 17.9 Z"/>
+  </g>
+  <path d="M5 3 L5 24 L10.6 19 L14.4 27.6 L17.8 26.1 L14.2 17.9 L21.4 17.9 Z"
+        fill="currentColor" fill-opacity="0.9" stroke="#ffffff" stroke-width="1.3" stroke-linejoin="round"/>
+</svg>

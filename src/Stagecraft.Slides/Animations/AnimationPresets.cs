@@ -72,6 +72,12 @@ public static class AnimationPresets
         ["scramble"] = [T(AnimProperty.Reveal, (0, 0), (1, 1)), T(AnimProperty.Opacity, (0, 0), (0.1, 1))],
         ["draw"] = [T(AnimProperty.Mask, (0, 0), (1, 1))],
         ["count-up"] = [T(AnimProperty.CountUp, (0, 0), (1, 1)), T(AnimProperty.Opacity, (0, 0), (0.25, 1))],
+        // A quick, weighty entrance from below: lifts 90 px while growing from 86 % and shedding a motion blur.
+        ["swoop"] =
+        [
+            T(AnimProperty.Opacity, (0, 0), (0.35, 1)), T(AnimProperty.TranslateY, (0, 90), (1, 0)),
+            T(AnimProperty.Scale, (0, 0.86), (1, 1)), T(AnimProperty.Blur, (0, 10), (0.55, 0)),
+        ],
         ["flip"] = [T(AnimProperty.Opacity, (0, 0), (0.4, 1)), T(AnimProperty.ScaleY, (0, 0), (1, 1)), T(AnimProperty.TranslateY, (0, 12), (1, 0))],
     };
 

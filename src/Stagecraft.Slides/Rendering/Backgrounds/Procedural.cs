@@ -9,7 +9,7 @@ static class Procedural
     static readonly Lazy<SKImage> GrainTile = new(BuildGrain);
 
     /// <summary>A tiny deterministic PRNG (xorshift32) so procedural backgrounds are identical on every render.</summary>
-    struct Rng(uint seed)
+    internal struct Rng(uint seed)
     {
         uint state = seed == 0 ? 0x9E3779B9u : seed;
 
@@ -22,7 +22,26 @@ static class Procedural
         }
     }
 
+    /// <summary>The particle styles after <c>background particles</c>; <c>drift</c> is the default.</summary>
+    public static IReadOnlyList<string> ParticleStyles { get; } = ["drift", "warp", "sparks", "burst", "constellation", "comets"];
+
     public static void Particles(SlidePaintContext ctx, SKRect b, SlideBackgroundSpec bg)
+    {
+        ArgumentNullException.ThrowIfNull(ctx);
+        ArgumentNullException.ThrowIfNull(bg);
+        switch (bg.AnimationMode)
+        {
+            case "warp": ParticleEffects.Warp(ctx, b, bg); break;
+            case "sparks": ParticleEffects.Sparks(ctx, b, bg); break;
+            case "burst": ParticleEffects.Burst(ctx, b, bg); break;
+            case "constellation": ParticleEffects.Constellation(ctx, b, bg); break;
+            case "comets": ParticleEffects.Comets(ctx, b, bg); break;
+            default: Drift(ctx, b, bg); break;
+        }
+    }
+
+    /// <summary>The original style: soft dots with depth drifting slowly upwards and twinkling.</summary>
+    internal static void Drift(SlidePaintContext ctx, SKRect b, SlideBackgroundSpec bg, float fade = 1f)
     {
         var t = ctx.Theme;
         var rng = new Rng(0xC0FFEEu);
@@ -41,7 +60,7 @@ static class Procedural
             var x = x0 + 0.01f * (float)Math.Sin(ctx.Time * 0.5 + phase);
             var radius = (1.2f + 2.6f * depth) * t.Unit;
             var twinkle = 0.65f + 0.35f * (float)Math.Sin(ctx.Time * (0.8 + depth) + phase);
-            var alpha = (t.IsDark ? 0.55f : 0.4f) * depth * twinkle;
+            var alpha = (t.IsDark ? 0.55f : 0.4f) * depth * twinkle * fade;
             p.Color = tint.WithAlpha((byte)(255 * alpha));
             p.MaskFilter = depth < 0.5f ? SKMaskFilter.CreateBlur(SKBlurStyle.Normal, radius * 0.8f) : null;
             ctx.Canvas.DrawCircle(b.Left + x * b.Width, b.Top + y * b.Height, radius, p);

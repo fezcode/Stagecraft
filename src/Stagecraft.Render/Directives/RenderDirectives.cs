@@ -48,6 +48,12 @@ public sealed record CameraDirective(double T, CameraKind Kind, double Duration)
 
 public sealed record ShakeDirective(double T, double Duration, double AmountPx);
 
+/// <summary>
+/// <c>zoom pulse</c> (or one click under <c>effect click-pulse</c>): a transient zoom bump about a point, layered on
+/// top of the simulated camera so it never changes where the camera rests. Null <see cref="Point"/> = the cursor.
+/// </summary>
+public sealed record PulseDirective(double T, double Duration, double Scale, FractionalPoint? Point);
+
 public enum CaptionAnchor { Bottom, Top, Target }
 
 public sealed record CaptionDirective(double T, double Duration, string Text)
@@ -121,6 +127,7 @@ public sealed class TakeDirectives
     public List<CursorVisibilityDirective> CursorVisibility { get; } = [];
     public List<CameraDirective> Camera { get; } = [];
     public List<ShakeDirective> Shakes { get; } = [];
+    public List<PulseDirective> Pulses { get; } = [];
     public List<CaptionDirective> Captions { get; } = [];
     public List<CalloutDirective> Callouts { get; } = [];
     public List<KeycastDirective> Keycasts { get; } = [];

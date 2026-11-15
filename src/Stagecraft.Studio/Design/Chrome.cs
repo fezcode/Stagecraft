@@ -85,6 +85,9 @@ internal static class Chrome
     {
         var button = Ui.Button("", action, "chrome " + style);
         var path = Ui.Glyph(glyph, 10, 1.1);
+        // Caption glyphs are drawn in a 10×10 box already. Uniform stretch would scale the flat minimize line
+        // (zero height) by infinity and draw nothing, so draw them unscaled.
+        path.Stretch = Stretch.None;
         path.Bind(Shape.StrokeProperty, new Avalonia.Data.Binding("Foreground") { Source = button });
         button.Content = path;
         WindowDecorationProperties.SetElementRole(button, role);

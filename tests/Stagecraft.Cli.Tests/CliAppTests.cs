@@ -17,7 +17,10 @@ public class CliAppTests
     {
         var (code, stdout, _) = Run(flag);
         Assert.Equal(0, code);
-        Assert.Equal("stagecraft 0.1.0", stdout.Trim());
+        // version.ps1 stamps the assembly version, so the test follows every bump instead of pinning one.
+        var version = typeof(CliApp).Assembly.GetName().Version!.ToString(3);
+        Assert.Matches(@"^\d+\.\d+\.\d+$", version);
+        Assert.Equal($"stagecraft {version}", stdout.Trim());
     }
 
     [Theory]

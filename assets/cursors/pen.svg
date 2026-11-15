@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-hotspot="4,28" data-rotate="false" data-color="#ffffff">
+  <!-- A pencil whose tip is the click point; good for drawing and annotation demos. -->
+  <g stroke="#111318" stroke-width="1.6" stroke-linejoin="round">
+    <path d="M4 28 L6.2 20.6 L22.4 4.4 Q24 2.8 25.6 4.4 L27.6 6.4 Q29.2 8 27.6 9.6 L11.4 25.8 Z" fill="currentColor"/>
+    <path d="M4 28 L6.2 20.6 L11.4 25.8 Z" fill="#f2c48d"/>
+    <path d="M19.6 7.2 L24.8 12.4" fill="none"/>
+  </g>
+  <path d="M4 28 L4.9 25 L7 27.1 Z" fill="#111318"/>
+</svg>

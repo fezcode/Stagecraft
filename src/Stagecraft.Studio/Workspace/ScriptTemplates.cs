@@ -96,5 +96,63 @@ public static class ScriptTemplates
         }
         """);
 
-    public static IReadOnlyList<ScriptTemplate> All { get; } = [FeatureDemo, BeforeAfter, ReadmeGif];
+    public static readonly ScriptTemplate KeyCards = new(
+        "key-cards",
+        "Key cards pitch",
+        "Particle-backed title, key-point cards that swoop in, a punch zoom on the app and a burst to finish.",
+        """
+        title "My app — why it matters"
+        canvas 1920x1080 fps 60
+        use preset "screen-studio"
+
+        target "app" {
+          attach
+          window title ~ "App"
+        }
+
+        scene "Intro" {
+          slide hero 3s transition zoom-blur {
+            kicker "Introducing"
+            title "My app"
+            subtitle "One sentence about what it does."
+            background particles warp count 60 speed 1.2
+          }
+          slide cards 4s transition push-left {
+            kicker "Why switch"
+            title "Three reasons"
+            background particles sparks
+            group { icon lucide:"zap" ; title "Fast." ; body "Opens in under a second." }
+            group { icon lucide:"shield-check" ; title "Private." ; body "Nothing leaves your machine." }
+            group { icon lucide:"heart" ; title "Free." ; body "No account, no trial, no ads." }
+          }
+          slide cards 4s transition push-left {
+            title "Built for teams"
+            background particles constellation
+            group { icon lucide:"users" ; label "Share" ; title "One link" ; body "Invite anyone in a click." }
+            group { icon lucide:"git-branch" ; label "Track" ; title "Every change" ; body "Full history, always." }
+            group { icon lucide:"plug" ; label "Connect" ; title "Your tools" ; body "Works with what you use." }
+            group { icon lucide:"lock" ; label "Control" ; title "Your rules" ; body "Roles and permissions." }
+          }
+        }
+
+        scene "See it" transition fade 0.4s {
+          cursor arrow-neon trail on
+          effect click-pulse
+          move to (50%, 50%)
+          zoom punch (50%, 50%) 1.8x hold 1s
+          click (50%, 50%)
+          wait 1s
+          zoom drift 1.1x 4s
+          wait 2s
+        }
+
+        scene "Outro" transition fade 0.4s {
+          slide end 3s {
+            title "Try it today"
+            background particles burst
+          }
+        }
+        """);
+
+    public static IReadOnlyList<ScriptTemplate> All { get; } = [FeatureDemo, BeforeAfter, ReadmeGif, KeyCards];
 }

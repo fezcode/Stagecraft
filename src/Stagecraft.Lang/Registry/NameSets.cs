@@ -19,7 +19,8 @@ public static class NameSets
     public static NameSet ThemeTokens { get; } = new("theme colour", ["accent", "ink", "paper", "muted", "danger", "success"]);
 
     public static NameSet CursorStyles { get; } = new("cursor style",
-        ["arrow-modern", "arrow-classic", "arrow-mac", "hand", "grab", "grabbing", "ibeam", "crosshair", "dot", "ring", "spotlight", "custom"]);
+        ["arrow-modern", "arrow-classic", "arrow-mac", "arrow-dark", "arrow-neon", "arrow-sharp", "hand", "grab", "grabbing", "ibeam",
+         "crosshair", "dot", "ring", "spotlight", "halo", "target", "magnifier", "pen", "move", "custom"]);
 
     public static NameSet Transitions { get; } = new("transition",
     [
@@ -29,7 +30,7 @@ public static class NameSets
     ]);
 
     public static NameSet Effects { get; } = new("effect",
-        ["vignette", "film-grain", "motion-blur", "color-grade", "background", "frame", "auto-zoom", "progress-bar", "watermark", "letterbox"]);
+        ["vignette", "film-grain", "motion-blur", "color-grade", "background", "frame", "auto-zoom", "click-pulse", "progress-bar", "watermark", "letterbox"]);
 
     public static NameSet CaptionStyles { get; } = new("caption style", ["lower-third", "bubble", "tag", "subtitle"]);
     public static NameSet CalloutSides { get; } = new("callout side", ["auto", "left", "right", "top", "bottom"]);
@@ -39,7 +40,7 @@ public static class NameSets
     public static NameSet RedactStyles { get; } = new("redact style", ["blur", "pixelate", "bar"]);
     public static NameSet AnnotateStyles { get; } = new("annotation style", ["hand-drawn", "clean"]);
     public static NameSet Layouts { get; } = new("slide layout",
-        ["hero", "title", "feature", "split", "steps", "grid", "code", "quote", "stats", "timeline", "end", "blank"]);
+        ["hero", "title", "feature", "split", "steps", "grid", "cards", "code", "quote", "stats", "timeline", "end", "blank"]);
     public static NameSet ControlTypes { get; } = new("control type", SelectorVocabulary.ControlTypes);
     public static NameSet Anchors { get; } = new("anchor",
         ["center", "middle", "top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right", "at", "header", "title"]);

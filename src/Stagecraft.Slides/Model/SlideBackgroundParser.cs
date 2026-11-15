@@ -1,7 +1,8 @@
 namespace Stagecraft.Slides.Model;
 
 /// <summary>
-/// <c>background solid c | gradient linear|radial c1 c2 [angle] | mesh c… [animate drift|breathe] | particles [count n] [speed s]
+/// <c>background solid c | gradient linear|radial c1 c2 [angle] | mesh c… [animate drift|breathe]
+/// | particles [drift|warp|sparks|burst|constellation|comets] [count n] [speed s]
 /// | noise grain | grid lines [animate scroll] | image "…" [blur r] [ken-burns] | video "…" [loop] | footage blurred | lottie "…"</c>
 /// (spec 04 §5). Unknown words are reported, never silently turned into colours.
 /// </summary>
@@ -60,6 +61,9 @@ static class SlideBackgroundParser
                     continue;
                 case "blurred" when kind == "footage":
                     spec = spec with { Kind = "footage-blurred" };
+                    continue;
+                case "warp" or "sparks" or "burst" or "constellation" or "comets" when kind == "particles":
+                    spec = spec with { AnimationMode = w };
                     continue;
                 case "lines" when kind == "grid":
                 case "drift" or "breathe" or "scroll":

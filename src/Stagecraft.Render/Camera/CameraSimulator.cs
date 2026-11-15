@@ -31,7 +31,14 @@ public sealed class CameraSimulator
     readonly int width;
     readonly int height;
     readonly IReadOnlyList<ShakeDirective> shakes;
+    readonly IReadOnlyList<(double T, double Duration, double Scale, double X, double Y)> pulses;
     readonly bool zoomBlur;
+
+    /// <summary>Default bump of <c>effect click-pulse</c> when no scale is given.</summary>
+    public const double ClickPulseScale = 1.05;
+
+    /// <summary>Length of one <c>effect click-pulse</c> bump.</summary>
+    public const double ClickPulseSeconds = 0.4;
 
     /// <summary>Compatibility constructor (Studio): reads directives from the events.</summary>
     public CameraSimulator(IReadOnlyList<TakeEvent> events, CursorTrack cursorTrack, int footageWidth, int footageHeight, double durationSeconds,
@@ -57,6 +64,8 @@ public sealed class CameraSimulator
             var p = cursor.SampleAt(t).Position;
             return (p.X, p.Y);
         }
+
+        pulses = PlanPulses(index, directives, CursorAt);
 
         var auto = AutoZoomPlanner.Plan(index, directives, CursorAt, settings.AutoZoom, settings.AutoZoomScale, width, height);
         AutoMoves = auto;
@@ -228,6 +237,7 @@ public sealed class CameraSimulator
         var scale = Math.Max(1, Math.Exp(logZ));
         var x = cx[i0] + (cx[i1] - cx[i0]) * f;
         var y = cy[i0] + (cy[i1] - cy[i0]) * f;
+        (x, y, scale) = ApplyPulses(sourceTimeSeconds, x, y, scale);
         // The visible area never leaves the footage. Targets are already clamped against their own scale and both
         // channels move on smooth curves, so the camera eases into an edge instead of hitting it.
         (x, y) = HardClamp(x, y, scale);
@@ -236,6 +246,74 @@ public sealed class CameraSimulator
         return new CameraSampleState(x, y, scale, sx, sy, blur);
     }
 
+
+    /// <summary>
+    /// <c>zoom pulse</c> bumps plus one per click while <c>effect click-pulse</c> is on (drags excluded, like
+    /// auto-zoom). Pulses without a point are pinned to where the cursor was when they started.
+    /// </summary>
+    static List<(double T, double Duration, double Scale, double X, double Y)> PlanPulses(
+        TakeIndex index, TakeDirectives directives, Func<double, (double X, double Y)> cursorAt)
+    {
+        var list = new List<(double, double, double, double, double)>();
+        foreach (var p in directives.Pulses)
+        {
+            var (x, y) = p.Point is { } pt ? (pt.X, pt.Y) : cursorAt(p.T);
+            list.Add((p.T, p.Duration, p.Scale, x, y));
+        }
+
+        var switches = directives.Effects.Where(e => e.Name == "click-pulse").OrderBy(e => e.T).ToList();
+        if (switches.Count == 0) return list;
+        EffectDirective? Active(double t)
+        {
+            EffectDirective? on = null;
+            foreach (var s in switches)
+            {
+                if (s.T > t + 1e-9) break;
+                on = s.Off ? null : s;
+            }
+            return on is not null && t <= on.End + 1e-9 ? on : null;
+        }
+        foreach (var down in index.Downs)
+        {
+            if (Active(down.T) is not { } effect) continue;
+            var up = index.Ups.FirstOrDefault(u => u.T >= down.T && u.Button == down.Button);
+            if (up is not null && Math.Abs(up.X - down.X) + Math.Abs(up.Y - down.Y) > 12) continue; // a drag
+            var scale = effect.Params.Count > 0 && double.TryParse(effect.Params[0].TrimEnd('x'), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var s) ? Math.Clamp(s, 1, 3) : ClickPulseScale;
+            list.Add((down.T, ClickPulseSeconds, scale, down.X, down.Y));
+        }
+        return list;
+    }
+
+    /// <summary>Fast rise (first quarter, ease-out) and a smooth settle back to 1; 0 outside the pulse.</summary>
+    internal static double PulseEnvelope(double u)
+    {
+        if (u <= 0 || u >= 1) return 0;
+        if (u < 0.25)
+        {
+            var v = u / 0.25;
+            return 1 - (1 - v) * (1 - v) * (1 - v);
+        }
+        var w = (u - 0.25) / 0.75;
+        return 1 - w * w * (3 - 2 * w);
+    }
+
+    (double X, double Y, double Scale) ApplyPulses(double t, double x, double y, double scale)
+    {
+        foreach (var p in pulses)
+        {
+            var age = t - p.T;
+            if (age <= 0 || age >= p.Duration) continue;
+            var k = 1 + (p.Scale - 1) * PulseEnvelope(age / p.Duration);
+            k = Math.Min(k, MaxScale / scale);
+            if (k <= 1) continue;
+            // Zooming by k about the pulse point keeps that point fixed on screen.
+            x = p.X + (x - p.X) / k;
+            y = p.Y + (y - p.Y) / k;
+            scale *= k;
+        }
+        return (x, y, scale);
+    }
 
     (double X, double Y) Shake(double t)
     {

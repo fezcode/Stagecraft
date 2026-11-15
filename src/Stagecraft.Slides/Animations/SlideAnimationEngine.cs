@@ -171,6 +171,7 @@ public static class SlideAnimationEngine
         "media" => [new("media", "scale-in", 0.9, 0.3, "items", 0.12, "expo-out"), new("media", "rise", 0.9, 0.3, "items", 0.12, "expo-out")],
         "stat" => [new("stat", "count-up", 1.2, 0.25, "items", 0.14, "expo-out"), new("stat", "rise", 0.7, 0.25, "items", 0.14, "expo-out")],
         "card" => [new("card", "rise", 0.7, 0.3, "items", 0.11, "expo-out")],
+        "keycard" => [new("keycard", "swoop", 0.65, 0.25, "items", 0.12, "expo-out")],
         "qr" => [new("qr", "scale-in", 0.7, 0.5, "none", 0, "expo-out")],
         "divider" or "connector" => [new(role, "draw", 0.9, 0.35, "none", 0, "ease-in-out")],
         "quote" => [new("quote", "rise", 0.8, 0.1, "words", 0.035, "expo-out")],

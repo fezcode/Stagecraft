@@ -22,6 +22,9 @@ public static class DirectiveNames
     public static readonly string ZoomTo = Verb("zoom to");
     public static readonly string ZoomOut = Verb("zoom out");
     public static readonly string ZoomBy = Verb("zoom by");
+    public static readonly string ZoomPunch = Verb("zoom punch");
+    public static readonly string ZoomDrift = Verb("zoom drift");
+    public static readonly string ZoomPulse = Verb("zoom pulse");
     public static readonly string FollowCursor = Verb("follow cursor");
     public static readonly string FollowOff = Verb("follow off");
     public static readonly string Pan = Verb("pan");
@@ -51,7 +54,7 @@ public static class DirectiveNames
     /// <summary>Every directive name the renderer understands.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        Cursor, CursorHide, CursorShow, ZoomTo, ZoomOut, ZoomBy, FollowCursor, FollowOff, Pan, Shake, Caption, Callout,
+        Cursor, CursorHide, CursorShow, ZoomTo, ZoomOut, ZoomBy, ZoomPunch, ZoomDrift, ZoomPulse, FollowCursor, FollowOff, Pan, Shake, Caption, Callout,
         Keycast, TitleCard, Highlight, Spotlight, Blur, Redact, Magnify, AnnotateArrow, AnnotateBox, AnnotateCircle,
         Confetti, Transition, Effect, Chapter, Beat, Cut, SpeedRamp, Deck, Slide,
     ];
