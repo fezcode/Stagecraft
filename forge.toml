@@ -9,7 +9,7 @@ publisher = "Samil Bulbul"
 comments  = "Scripted demo videos for Windows applications"
 
 [ui]
-theme        = "mica"
+theme        = "glass"
 window_title = "Stagecraft Setup"
 
 [install]
